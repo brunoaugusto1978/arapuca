@@ -70,6 +70,10 @@ def start(server, binary, d, app, snare):
     elif server == 'apache':
         mods = Path(os.environ.get('MODULES') or Path(binary).resolve().parent.parent / 'modules')
         load = ''.join(f'LoadModule {m}_module {mods}/mod_{m}.so\n' for m in 'unixd authz_core log_config rewrite proxy proxy_http headers'.split() if (mods / f'mod_{m}.so').exists())
+        # distributions ship the process model (MPM) as a module; other builds have it inside
+        inside = subprocess.run([binary, '-l'], capture_output=True, text=True).stdout
+        if not any(m in inside for m in ('event.c', 'worker.c', 'prefork.c')):
+            load = f'LoadModule mpm_event_module {mods}/mod_mpm_event.so\n' + load
         (d / 'vhost').write_text(f['vhost.conf'].replace('/var/log/apache2/arapuca.json', str(log)))
         user = 'User nobody\n' if os.getuid() == 0 else ''
         (d / 'main').write_text(f'ServerRoot {d}\nServerName localhost\nDefaultRuntimeDir {d}\nPidFile {d}/pid\nErrorLog {d}/err\nListen 127.0.0.1:{PORT}\n{load}{user}<VirtualHost 127.0.0.1:{PORT}>\nInclude {d}/vhost\n</VirtualHost>\n')
