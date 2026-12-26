@@ -62,14 +62,17 @@ def start(server, binary, d, app, snare):
     if server == 'nginx':
         (d / 'http').write_text(f['http.conf'])
         (d / 'server').write_text(f['server.conf'].replace('/var/log/nginx/arapuca.json', str(log)))
-        (d / 'main').write_text(f'daemon off; pid {d}/pid; error_log {d}/err; events {{}}\nhttp {{ include {d}/http; server {{ listen 127.0.0.1:{PORT}; include {d}/server; }} }}\n')
+        # packaged binaries keep temporary files in folders that only root can write
+        built = subprocess.run([binary, '-V'], capture_output=True, text=True).stderr
+        temp = ''.join(f'{m}_temp_path {d}/{m}; ' for m in ('client_body', 'proxy', 'fastcgi', 'uwsgi', 'scgi') if m == 'client_body' or f'--without-http_{m}_module' not in built)
+        (d / 'main').write_text(f'daemon off; pid {d}/pid; error_log {d}/err; events {{}}\nhttp {{ {temp}include {d}/http; server {{ listen 127.0.0.1:{PORT}; include {d}/server; }} }}\n')
         cmd = [binary, '-c', d / 'main']
     elif server == 'apache':
         mods = Path(os.environ.get('MODULES') or Path(binary).resolve().parent.parent / 'modules')
         load = ''.join(f'LoadModule {m}_module {mods}/mod_{m}.so\n' for m in 'unixd authz_core log_config rewrite proxy proxy_http headers'.split() if (mods / f'mod_{m}.so').exists())
         (d / 'vhost').write_text(f['vhost.conf'].replace('/var/log/apache2/arapuca.json', str(log)))
         user = 'User nobody\n' if os.getuid() == 0 else ''
-        (d / 'main').write_text(f'ServerRoot {d}\nServerName localhost\nPidFile {d}/pid\nErrorLog {d}/err\nListen 127.0.0.1:{PORT}\n{load}{user}<VirtualHost 127.0.0.1:{PORT}>\nInclude {d}/vhost\n</VirtualHost>\n')
+        (d / 'main').write_text(f'ServerRoot {d}\nServerName localhost\nDefaultRuntimeDir {d}\nPidFile {d}/pid\nErrorLog {d}/err\nListen 127.0.0.1:{PORT}\n{load}{user}<VirtualHost 127.0.0.1:{PORT}>\nInclude {d}/vhost\n</VirtualHost>\n')
         cmd = [binary, '-DFOREGROUND', '-f', d / 'main']
     elif server == 'haproxy':
         (d / 'main').write_text('global\n  log stdout format raw local0 info\ndefaults\n  mode http\n  log global\n  timeout connect 5s\n  timeout client 20s\n  timeout server 20s\n'
