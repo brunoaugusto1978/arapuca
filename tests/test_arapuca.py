@@ -1,0 +1,442 @@
+"""python3 -m unittest discover -s tests"""
+import asyncio
+import base64
+import contextlib
+import io
+import json
+import os
+import random
+import re
+import tempfile
+import time
+import unittest
+from datetime import datetime, timezone
+from pathlib import Path
+
+from arapuca import cli, edge, snare
+from arapuca.events import LogReader, moment, split_target, tidy
+from arapuca.gateway import check
+from arapuca.hunt import hunt, measure
+from arapuca.inspect_host import inspect
+from arapuca.quarantine import Quarantine
+from arapuca.rehearse import rehearse
+
+ROOT = Path(__file__).resolve().parent.parent
+CHROME = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36'
+NOON = 1767268800
+A = '8.8.8.8'
+BOTH = '/.env?u=zz_no_such_user'  # two strong kinds of evidence in one request
+
+
+def row(target='/', client=A, t=0, agent=CHROME, status=200, method='GET', **more):
+    return json.dumps(dict(when=NOON + t, client=client, target=target, agent=agent, status=status, method=method, **more))
+
+
+def signals(*rows, **k):
+    r = hunt(rows, **k)
+    return {e['signal'] for f in r['findings'] for e in f['evidence']}
+
+
+def finding(*rows, **k):
+    return next((f for f in hunt(rows, **k)['findings'] if f['client'] == A), dict(verdict='clear', hold=False))
+
+
+def command(*a):
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        code = cli.main([str(x) for x in a])
+    return code, out.getvalue(), err.getvalue()
+
+
+class Folder(unittest.TestCase):
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.dir = Path(d.name)
+
+
+class Reading(unittest.TestCase):
+    def one(self, line, **k):
+        return LogReader(**k).read(line)
+
+    def test_text_logs(self):
+        e = self.one('8.8.8.8 - maria [05/Nov/2026:23:59:59 -0300] "GET /a%20b?c=1 HTTP/2.0" 404 0 "https://ref.example/" "odd \\"quoted\\" name"')
+        self.assertEqual((e.client, e.path, e.query, e.status, e.method, e.origin), (A, '/a%20b', 'c=1', 404, 'GET', None))
+        for peer, want in (('8.8.8.8:51', A), ('[2001:4860::8]:51', '2001:4860::8')):
+            e = self.one(f'h2 2026-12-20T10:00:00.186641Z app/web/50 {peer} 10.0.0.1:80 0.0 0.0 0.0 502 502 34 366 "GET https://shop.example:443/a?u=1 HTTP/2.0" "curl/8" T T arn "R"')
+            self.assertEqual((e.client, e.path, e.query, e.status, e.agent), (want, '/a', 'u=1', 502, 'curl/8'))
+
+    def test_json_logs(self):
+        waf = dict(timestamp=NOON * 1000, action='BLOCK', ja4Fingerprint='t13d', httpRequest=dict(clientIp=A, uri='/a', args='b=1', httpMethod='POST', headers=[
+            dict(name='User-Agent', value='curl/8'), dict(name='Sec-Fetch-Site', value='none')]))
+        e = self.one(json.dumps(waf))
+        self.assertEqual((e.when, e.client, e.query, e.tls, e.status, e.origin, e.agent), (NOON, A, 'b=1', 't13d', 403, 'none', 'curl/8'))
+        e = self.one(json.dumps(dict(ts=NOON, status=200, request=dict(remote_ip=A, method='GET', uri='/x?y=1', headers={'User-Agent': ['u']}))))
+        self.assertEqual((e.client, e.path, e.query, e.agent, e.origin), (A, '/x', 'y=1', 'u', ''))
+        e = self.one(json.dumps({'StartUTC': '2026-01-01T12:00:00.5Z', 'ClientHost': A, 'RequestPath': '/x', 'RequestMethod': 'GET', 'DownstreamStatus': 200, 'request_User-Agent': 'u'}))
+        self.assertEqual((e.when, e.agent, e.origin), (NOON + .5, 'u', None))
+        self.assertEqual(self.one('{"when":%d,"client":"8.8.8.8","target":"/","agent":"\\x80"}' % NOON).agent, '\x80')
+
+    def test_targets(self):
+        for raw in ('/.env', '//.env', '/%2eenv', '/%252Eenv', '/./.env/', '/a/../.ENV', 'http://h/.env', '/.env#x'):
+            self.assertEqual(tidy(split_target(raw)[0]), '/.env', raw)
+        self.assertEqual(split_target('http://h?a=1'), ('/', 'a=1'))
+
+    def test_long_targets_are_cut(self):
+        self.assertLessEqual(len(split_target('/' + 'a' * 99999)[0]), 8192)
+
+    def test_dates(self):
+        for bad in (None, '', 'x', True, float('nan'), float('inf'), -1, 1e300, '9999-01-01T00:00:00', [], {}):
+            self.assertIsNone(moment(bad), bad)
+
+    def test_visitor_is_named_only_by_our_proxy(self):
+        k = dict(proxies=['198.51.100.0/24'])
+        for peer, header, want in (('198.51.100.1', '6.6.6.6, 8.8.8.8, 198.51.100.2', A), ('9.9.9.9', '6.6.6.6', '9.9.9.9'), ('198.51.100.1', 'junk', '198.51.100.1'), ('198.51.100.1', '', '198.51.100.1')):
+            self.assertEqual(self.one(json.dumps({'when': NOON, 'client': peer, 'target': '/', 'x-forwarded-for': header}), **k).client, want, header)
+
+    def test_nonsense_is_counted_not_fatal(self):
+        r = random.Random(5)
+        seeds = [row(BOTH), json.dumps(dict(timestamp=1, httpRequest=dict(clientIp=A, uri='/', headers=[dict(name='a', value='b')]))), json.dumps(dict(ts=NOON, request=dict(uri='/', remote_ip=A, headers={}))),
+                 '8.8.8.8 - - [20/Dec/2026:10:00:00 +0000] "GET / HTTP/1.1" 200 1 "-" "x"']
+        junk = ['null', '[]', '{}', '1e999', 'NaN', '"', '\\', '[', '{"a":' * 50]
+        lines = []
+        for _ in range(8000):
+            s = r.choice(seeds)
+            i = r.randrange(len(s))
+            lines.append(s[:i] + r.choice(junk) + s[i + r.randrange(6):])
+        report = hunt(lines)
+        self.assertEqual(report['lines'], 8000)
+        self.assertGreater(report['unreadable'], 1000)
+
+
+class Detecting(unittest.TestCase):
+    def test_tool_names(self):
+        for a in ('artex-agent/1.0', 'Mozilla/5.0 ARTeX', 'HexStrike-HTTP-Framework/1.0', 'Mozilla/5.0 (compatible; RedAmon/4.7)', 'norma/0.4', 'pentest-ai/1.6'):
+            self.assertIn('declared_tool', signals(row(agent=a)), a)
+        for a in (CHROME, 'Cartex/2', 'Smartextractor', 'normandy/1', 'curl/8', 'Googlebot/2.1', 'Vartexbot'):
+            self.assertNotIn('declared_tool', signals(row(agent=a)), a)
+
+    def test_payloads(self):
+        for t in ('/a?id=1%27%20or%201%3D1', '/f?p=../../../etc/passwd', '/f?p=%252e%252e%252f%252e%252e%252f', '/u?u=http://169.254.169.254/x', '/t?n=%7B%7B7*7%7D%7D', '/s?q=1+union+all+select+2'):
+            self.assertIn('attack_payload', signals(row(t)), t)
+        for t in ('/s?q=union+station+select+hotels', "/s?q=rock+'n'+roll+or+jazz", '/a/../b', '/calc?e=7*7', '/blog/etc/password-tips'):
+            self.assertNotIn('attack_payload', signals(row(t)), t)
+
+    def test_unsigned_token(self):
+        def link(**head):
+            packed = base64.urlsafe_b64encode(bytes(json.dumps(head), 'ascii')).strip(b'=').decode()
+            return row(f'/reset?with={packed}.e30.')
+        for algorithm in ('none', 'None', 'NoNe'):
+            self.assertIn('unsigned_token', signals(link(zip='x', alg=algorithm)))
+        for head in (dict(alg='PS384'), dict(alg='EdDSA', note='none'), dict(note='none'), dict(alg=None)):
+            self.assertNotIn('unsigned_token', signals(link(**head)), head)
+
+    def test_sequences(self):
+        self.assertIn('reads_the_manual', signals(row('/openapi.json'), *(row(f'/api/{i}', t=i) for i in range(1, 4))))
+        self.assertNotIn('reads_the_manual', signals(row('/openapi.json', status=404), *(row(f'/api/{i}', t=i) for i in range(1, 4))))
+        pairs = [row(f'/api/{i}', t=9 * i + d, method=m) for i in range(3) for d, m in ((0, 'PUT'), (1, 'GET'))]
+        self.assertIn('checks_its_work', signals(*pairs))
+        self.assertIn('toolbox', signals(*(row(t=i, agent=a) for i, a in enumerate(('curl/8', 'python-requests/2', 'sqlmap/1')))))
+        self.assertIn('one_handshake_many_names', signals(*(row(t=i, agent=a, tls='x') for i, a in enumerate(('curl/8', 'python-requests/2', CHROME)))))
+
+    def test_impostor_needs_a_log_that_proves_itself(self):
+        people = [row(client=f'9.9.{i}.9', sec_fetch_site='none') for i in range(30)]
+        fake = [row(f'/{i}', t=i * 60, sec_fetch_site='') for i in range(12)]
+        self.assertIn('borrowed_browser', signals(*people, *fake))
+        self.assertNotIn('borrowed_browser', signals(*people[:15], *fake))
+        self.assertNotIn('borrowed_browser', signals(*(p.replace('none', '') for p in people), *fake))
+        self.assertNotIn('borrowed_browser', signals(*people, *fake, row(t=5, sec_fetch_site='none')))
+        self.assertNotIn('borrowed_browser', signals(*people, *(f.replace('Safari', 'Googlebot/2.1 Safari') for f in fake)))
+
+    def test_one_broken_link_is_not_a_campaign(self):
+        same = [row('/gone', client=f'8.{i}.8.8', t=i, status=404, tls='x') for i in range(60)]
+        self.assertEqual(hunt(same)['campaigns'], [])
+        phone = [row(client=f'8.{i % 2}.8.8', t=i, session='abcdefgh') for i in range(20)]
+        self.assertEqual(hunt(phone)['campaigns'], [])
+
+    def test_a_feed_never_decides(self):
+        self.assertIn('reported_address', signals(row(), reported=['8.8.0.0/16', 'not an address']))
+        self.assertEqual(signals(row(), reported=['9.9.0.0/16']), set())
+        self.assertEqual(finding(row(), reported=[A])['verdict'], 'watch')
+
+    def test_hostile_urls_are_cheap(self):
+        for u in ('union ', 'union/**/', '../', "' ", "'", '{{7', 'eyJ', 'eyJa.', '%25', '<', '[', '[a ', '"', '\\"', '" ', 'sleep(', '//', '/./', '${7*', 'artex', '-'):
+            started = time.process_time()
+            hunt([row('/' + u * 9000, agent=u * 9000), f'8.8.8.8 - - [20/Dec/2026:10:00:00 +0000] "GET /{u * 9000} HTTP/1.1" 200 1 "-" "{u * 9000}"', u * 30000])
+            self.assertLess(time.process_time() - started, 2, u)
+
+
+class Judging(unittest.TestCase):
+    def test_whoever_was_tricked_is_not_held(self):
+        for agent in (CHROME, 'Slackbot-LinkExpanding 1.0', 'WhatsApp/2.23', 'facebookexternalhit/1.1', ''):
+            f = finding(row(BOTH, agent=agent))
+            self.assertEqual((f['verdict'], f['hold']), ('hostile', False), agent)
+
+    def test_a_developer_office_is_not_held(self):
+        tools = [row('/x', t=i, agent=a) for i, a in enumerate(('curl/8', 'python-requests/2', 'Wget/1'))]
+        self.assertFalse(finding(*tools, row(BOTH, t=9))['hold'])
+
+    def test_a_shared_address_is_not_held(self):
+        self.assertFalse(finding(*(row(t=i, session=f'p{i}') for i in range(6)), row(BOTH, agent='curl/8'))['hold'])
+
+    def test_a_script_that_takes_the_bait_is_held(self):
+        self.assertTrue(finding(row(BOTH, agent='python-requests/2'))['hold'])
+
+    def test_rehearsal(self):
+        for seed in range(20):
+            self.assertEqual([who for who, _, ok in rehearse(seed) if not ok], [], seed)
+
+    def test_measure(self):
+        people = [row(f'/private{i}', client=f'8.{i // 200}.{i % 200}.9', tls='t', session=f's{i}', sec_fetch_site='none') for i in range(1500)]
+        m = measure(hunt(people))
+        self.assertTrue(m['ready'], m)
+        self.assertNotRegex(json.dumps(m), r'private|8\.\d|Mozilla')
+        self.assertFalse(measure(hunt(people[:50]))['ready'])
+        self.assertFalse(measure(hunt(people + [row(BOTH, agent='curl/8')]))['ready'])
+        self.assertTrue(hunt([row(client='10.0.0.5', t=i) for i in range(9)])['warnings'])
+
+
+class Holding(Folder):
+    def setUp(self):
+        super().setUp()
+        self.now = NOON
+        self.q = Quarantine(self.dir / 'q', clock=lambda: self.now)
+
+    def f(self, client=A, ago=0, **k):
+        return dict(dict(client=client, verdict='hostile', hold=True, last=datetime.fromtimestamp(self.now - ago, timezone.utc).isoformat(), evidence=[dict(signal='x')]), **k)
+
+    def hold(self, *fs, **k):
+        limits = {x: k.pop(x) for x in ('at_once', 'at_most') if x in k}
+        r = self.q.hold(self.q.plan(fs, **k)[0], **limits)
+        self.q.export()
+        return r
+
+    def text(self, name='held.txt'):
+        return (self.dir / 'q' / name).read_text()
+
+    def test_time_runs_from_the_last_request(self):
+        old = self.f(ago=1000)
+        self.hold(old)
+        until = self.q.held()[A]['until']
+        self.now += 60
+        self.hold(old)
+        self.assertEqual((self.q.held()[A]['until'], until), (until, NOON - 1000 + 3600))
+        self.hold(self.f(ago=-10 ** 7), minutes=10 ** 9)
+        self.assertLessEqual(self.q.held()[A]['until'], self.now + 86400)
+        self.now += 90000
+        self.assertEqual(self.q.held(), {})
+        self.assertEqual(self.q.release(), {A: 'expired'})
+
+    def test_doubt_means_no(self):
+        for f in (self.f(ago=7200), self.f(hold=False), self.f(hold='yes'), self.f(last=None), self.f(last='x'), self.f(verdict='suspicious'), self.f(client='10.0.0.1'), self.f(client='x; }'), {}):
+            self.assertEqual(self.hold(f), [], f)
+        self.assertEqual(self.hold(self.f(), allow=['8.8.8.0/24']), [])
+
+    def test_limits_add_nobody(self):
+        self.hold(self.f())
+        self.assertIsNone(self.hold(*(self.f(f'8.8.4.{i}') for i in range(60))))
+        self.assertIsNone(self.hold(self.f('1.1.1.1'), at_most=1))
+        self.assertEqual(list(self.q.held()), [A])
+
+    def test_release_and_journal(self):
+        self.hold(self.f(), self.f('1.1.1.1'), self.f('9.9.9.9'))
+        self.assertEqual(self.q.release([A], allow=['1.1.1.0/24']), {A: 'released', '1.1.1.1': 'allowed'})
+        self.q.release(everyone=True)
+        self.q.export()
+        self.assertEqual(self.text(), '')
+        self.assertEqual([j['action'] for j in self.q.journal()], ['hold'] * 3 + ['release'] * 3)
+
+    def test_lists_change_only_when_needed(self):
+        self.hold(self.f(), self.f('2001:4860:4860::8888'))
+        self.assertEqual(self.text('held.map'), '2001:4860:4860::8888 1;\n8.8.8.8 1;\n')
+        self.assertEqual(json.loads(self.text('held.aws-ipv4.json')), ['8.8.8.8/32'])
+        self.assertTrue(self.text('held.nft').startswith('table inet arapuca\ndelete table inet arapuca\n'))
+        self.assertEqual(self.q.export(), [])
+        self.now += 1
+        self.assertEqual(self.q.export(), ['held.nft'])
+
+    def test_a_damaged_database_changes_nothing(self):
+        report = self.dir / 'r.json'
+        self.now = time.time()
+        report.write_text(json.dumps(dict(findings=[self.f()])))
+        self.assertEqual(command('hold', report, '--folder', self.dir / 'q', '--apply')[0], 0)
+        self.q.file.write_bytes(b'this is not a database' * 100)
+        for c in (['hold', report, '--apply'], ['release']):
+            self.assertEqual(command(*c, '--folder', self.dir / 'q')[0], 4)
+            self.assertEqual(self.text(), A + '\n')
+
+    def test_nothing_happens_without_apply(self):
+        report = self.dir / 'r.json'
+        self.now = time.time()
+        report.write_text(json.dumps(dict(findings=[self.f()])))
+        self.assertIn('Nothing was changed', command('hold', report, '--folder', self.dir / 'q')[1])
+        self.assertEqual(self.q.held(), {})
+
+
+class Baiting(Folder):
+    def setUp(self):
+        super().setUp()
+        self.now = NOON
+        self.diary = snare.Diary(self.dir / 'd')
+        self.scene = snare.Scene(b'key', clock=lambda: self.now)
+        self.snare = snare.Snare(self.scene, self.diary, ['127.0.0.1/32'], delay=(0, 0))
+
+    def ask(self, *requests, trap=None):
+        """Each request: (method, target, {headers}, body). Returns [(status, headers, body)]."""
+        async def go():
+            server = await (trap or self.snare).serve(port=0)
+            out = []
+            try:
+                for method, target, headers, body in requests:
+                    r, w = await asyncio.open_connection(*server.sockets[0].getsockname()[:2])
+                    h = [('Host', 'x'), ('X-Forwarded-For', A), ('Connection', 'close'), ('Content-Length', len(body))]
+                    pairs = headers if isinstance(headers, list) else [x for x in h if x[0] not in headers] + list(headers.items())
+                    w.write(f'{method} {target} HTTP/1.1\r\n'.encode() + b''.join(f'{k}: {v}\r\n'.encode() for k, v in pairs) + b'\r\n' + body)
+                    data = await asyncio.wait_for(r.read(), 5)
+                    w.close()
+                    head, _, text = data.partition(b'\r\n\r\n')
+                    first, *rest = head.decode('latin-1').split('\r\n')
+                    out.append((int(first.split(' ')[1]) if first else 0, dict(x.split(': ', 1) for x in rest), text.decode()))
+            finally:
+                server.close()
+            return out
+        return asyncio.run(go())
+
+    def get(self, target, **headers):
+        return self.ask(('GET', target, {k.replace('_', '-'): v for k, v in headers.items()}, b''))[0]
+
+    def last(self):
+        return list(self.diary.read())[-1]
+
+    def test_the_trail(self):
+        status, _, text = self.get('/backup/')
+        self.assertEqual(status, 403)
+        copy = json.loads(self.get(re.search(r'copy: (\S+)', text)[1])[2])
+        env = dict(x.split('=', 1) for x in self.get('//.env')[2].split())
+        self.assertEqual((env['SERVICE_PASSWORD'], env['API_TOKEN']), (copy['password'], copy['api']['token']))
+        self.assertEqual(self.get('/api/v1/orders')[0], 401)
+        self.assertEqual(self.get('/api/v1/orders', Authorization='Bearer ' + copy['api']['token'], X_Forwarded_For='9.9.9.9')[0], 200)
+        self.assertEqual((self.last()['client'], self.last()['used']), ('9.9.9.9', copy['service']))
+        body = f'username={copy["service"]}&password={copy["password"]}'.encode()
+        status, headers, _ = self.ask(('POST', '/login', {}, body))[0]
+        self.assertEqual((status, headers['Location']), (302, '/home'))
+        self.assertEqual(self.get('/home', Cookie=headers['Set-Cookie'].split(';')[0])[0], 200)
+        self.assertEqual(self.get('/home')[0], 302)
+        who = snare.trace(self.diary, copy['service'])
+        self.assertEqual((who[A]['given'], who['9.9.9.9']['used']), (2, 1))
+
+    def test_nothing_to_compare_and_nothing_public(self):
+        for p in ('/.env', '/.git/config', '/backup', '/login', self.scene.bundle + '.map'):
+            self.assertEqual(self.get(p)[2], self.get(p, X_Forwarded_For='9.9.9.9')[2], p)
+        self.assertNotEqual(snare.Scene(b'other').secret(), self.scene.secret())
+        self.assertGreater(len({snare.Scene(str(i).encode()).company for i in range(30)}), 20)
+
+    def test_old_bait_is_still_recognised(self):
+        old = self.scene.secret()
+        self.now += 5 * snare.WEEK
+        self.assertNotEqual(self.scene.secret(), old)
+        self.assertEqual(self.scene.recognise(token=old['token']), old['account'])
+        self.now += 20 * snare.WEEK
+        self.assertEqual(self.scene.recognise(token=old['token']), '')
+
+    def test_no_submitted_value_is_ever_written(self):
+        bodies = (b'email=ana%40corp.test&password=S3gredo', b'{"username":"ana","password":"S3gredo"}', b'{"user":{"senha":"S3gredo"}}', b'S3gredo', b'S3gredo=1&ana@corp.test=2', b'username=ana&password=S3gredo',
+                  b'--x\r\nContent-Disposition: form-data; name="p"\r\n\r\nS3gredo\r\n--x--')
+        self.ask(*(('POST', '/login', {}, b) for b in bodies[:4] + bodies[5:]), ('GET', '/login?email=ana@corp.test&senha=S3gredo', {'Authorization': 'Bearer S3gredo', 'Cookie': 'sid=S3gredo'}, b''))
+        self.ask(('POST', '/login', {}, f'username={self.scene.secret()["account"]}&password=S3gredo'.encode()))
+        self.assertEqual(self.last()['tried'], self.scene.secret()['account'])
+        text = self.diary.file.read_text()
+        self.assertEqual(len(text.splitlines()), 8)
+        for secret in ('S3gredo', 'corp.test', '"ana"'):
+            self.assertNotIn(secret, text)
+        self.assertEqual(self.diary.file.stat().st_mode & 0o077, 0)
+
+    def test_the_last_proxy_wins(self):
+        self.ask(('GET', '/', [('X-Forwarded-For', '6.6.6.6'), ('X-Forwarded-For', A), ('Connection', 'close')], b''))
+        self.assertEqual(self.last()['client'], A)
+
+    def test_not_a_wildcard(self):
+        status, headers, _ = self.get('/zzz-nonexistent')
+        self.assertEqual((status, headers['Server']), (404, 'nginx'))
+
+    def test_it_survives_nonsense(self):
+        r = random.Random(4)
+        junk = [b'[' * 60000, b'{"username":1}', b'{"username":"\\ud800"}', b'&' * 5000, b'a=1&' * 200] + [bytes(r.randrange(256) for _ in range(200)) for _ in range(20)]
+        self.assertEqual({s for s, *_ in self.ask(*(('POST', '/login', {}, b) for b in junk))}, {401})
+        self.assertEqual(self.ask(('POST', '/login', {'Content-Length': 10 ** 9}, b''))[0][0], 413)
+        self.ask(('GET', '/', {'Content-Length': 'x'}, b''), ('BAD', '', {}, b''), ('GET', '/' + 'a' * 20000, {}, b''))
+        self.assertEqual(self.get('/login')[0], 200)
+
+    def test_the_diary_is_bounded(self):
+        d = snare.Diary(self.dir / 'small', most=1000)
+        for _ in range(200):
+            d.write(x='y' * 50)
+        self.assertLess(d.file.stat().st_size + Path(f'{d.file}.old').stat().st_size, 2300)
+
+    def test_sigma(self):
+        self.assertIn(self.scene.secret()['account'][:-5], snare.sigma(self.scene))
+
+
+class Edge(unittest.TestCase):
+    def test_patterns(self):
+        for p, yes, no in ((edge.MANUALS, ('/openapi.json', '/api/openapi.json', '/v3/api-docs', '/v3/api-docs/x', '/swagger-ui.html', '/swagger/index.html', '/a/b.js.map', '/openapi.yaml'), ('/', '/blog/swagger', '/redocly', '/api/v1')),
+                           (edge.LURES, ('/.env', '/.git/config', '/backup', '/backup/x/y'), ('/.environment', '/backups', '/a/.env')),
+                           (edge.TOOLS, ('artex-agent', 'Mozilla/5.0 ARTeX', 'norma/0.4', 'CyberStrikeAI/1.7'), ('Cartexplorer/1', 'normandy', CHROME))):
+            for s in yes:
+                self.assertRegex(s, re.compile(p, re.I))
+            for s in no:
+                self.assertNotRegex(s, re.compile(p, re.I))
+
+    def test_the_snare_answers_every_lure(self):
+        for p in ('/.env', '/.git/config'):
+            self.assertRegex(p, edge.LURES)
+
+
+class Machines(Folder):
+    def test_inspect(self):
+        want = {'/var/www/dev/i7001.php': 'medium', '/var/www/sys/zz70012b.php': 'high', '/srv/node_modules/x/photo.php': 'high', '/opt/artex': 'medium'}
+        innocent = ['/proc/9/i7001.php', '/srv/cortexlib.py', '/srv/index.php', '/srv/i7.php']
+        for place in [*want, *innocent]:
+            file = self.dir / place.strip('/')
+            if place == '/opt/artex':
+                file = file / 'readme'
+            os.makedirs(file.parent, exist_ok=True)
+            file.write_bytes(b'<?php # X-ARTX-KEY' if file.name == 'photo.php' else b'nothing here')
+        found, _, finished = inspect(self.dir)
+        self.assertEqual(({f['path']: f['level'] for f in found}, finished), (want, True))
+        self.assertFalse(inspect(self.dir, seconds=-1)[2])
+        self.assertEqual(command('inspect', '--root', self.dir / 'srv' / 'index.php', '--seconds', -1)[0], 2)
+
+    def test_gateway(self):
+        tools = [dict(type='function', function=dict(name=n)) for n in ('record_fact', 'mcp__x__add_intent', 'prove_goal')]
+        self.assertEqual(check(json.dumps(dict(tools=tools, metadata=dict(user='u1'))))['owner'], {'user': 'u1'})
+        self.assertIsNone(check(json.dumps(dict(messages=[dict(content='what is ARTEX?')], tools=[dict(name='search')]))))
+        self.assertRaises(ValueError, check, '[' * 100000)
+
+
+class Everything(Folder):
+    def test_from_log_to_quarantine(self):
+        log, report = self.dir / 'log', self.dir / 'r.json'
+        log.write_text(row(BOTH, agent='curl/8', t=time.time() - NOON) + '\n' + row(BOTH, client='1.1.1.1', t=time.time() - NOON) + '\n')
+        code, out, _ = command('hunt', log, '--json')
+        self.assertEqual(code, 1)
+        report.write_text(out)
+        self.assertEqual(command('hold', report, '--folder', self.dir / 'q', '--apply')[0], 0)
+        self.assertEqual((self.dir / 'q' / 'held.txt').read_text(), A + '\n')
+        self.assertIn('released', command('release', A, '--folder', self.dir / 'q')[1])
+        self.assertEqual(command('hunt', self.dir / 'missing')[0], 4)
+        log.write_text('junk\n' * 5)
+        self.assertEqual(command('hunt', log)[0], 2)
+
+    def test_documents(self):
+        for f in ROOT.rglob('*.md'):
+            text = f.read_text(encoding='utf-8')
+            for link in re.findall(r'\]\(([^)#\s]+)', re.sub(r'```.*?```', '', text, flags=re.S)):
+                if not re.match(r'\w+:', link):
+                    self.assertTrue((f.parent / link).exists(), (f.name, link))
+            for c in re.findall(r'python3 -m arapuca (\w+)', text):
+                self.assertIn(c, cli.parser()._subparsers._group_actions[0].choices, f.name)
+
+
+if __name__ == '__main__':
+    unittest.main()

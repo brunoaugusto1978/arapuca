@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "arapuca"
+description = "Traps, hunting and quarantine for AI attack agents"
+readme = "README.md"
+requires-python = ">=3.9"
+license = {text = "MIT"}
+authors = [{name = "Bruno Lobo"}]
+dynamic = ["version"]
+
+[project.urls]
+Homepage = "https://github.com/brunoaugusto1978/arapuca"
+
+[project.scripts]
+arapuca = "arapuca.cli:main"
+
+[tool.setuptools]
+packages = ["arapuca"]
+
+[tool.setuptools.package-data]
+arapuca = ["signatures.json"]
+
+[tool.setuptools.dynamic]
+version = {attr = "arapuca.__version__"}

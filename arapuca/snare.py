@@ -1,0 +1,305 @@
+"""The bait: a small invented company site whose secrets open nothing but this site.
+
+The company, its product and its service account are drawn from a private key, so no two installations
+look alike and there is no default to fingerprint. Secrets change every week and are the same for every
+visitor: an agent that compares two addresses finds no difference. Nothing a visitor submits is ever
+written down, because the visitor may turn out to be a real person.
+"""
+import asyncio
+import hashlib
+import hmac
+import html
+import ipaddress
+import json
+import os
+import random
+import re
+import secrets
+import sys
+import time
+from pathlib import Path
+from urllib.parse import parse_qsl
+
+from .events import split_target, tidy
+
+WEEK = 7 * 86400
+REMEMBER = 12            # weeks in which an old secret is still recognised
+BODY, HEAD = 64 * 1024, 16 * 1024
+REASONS = {200: 'OK', 302: 'Found', 401: 'Unauthorized', 403: 'Forbidden', 404: 'Not Found', 405: 'Method Not Allowed', 413: 'Payload Too Large'}
+FIRST = 'Alder Birch Cobalt Delta Ember Fjord Granite Harbor Iris Juniper Kestrel Lumen Marlin Nordic Onyx Prairie Quartz Rowan Summit Tundra'.split()
+SECOND = 'Freight Supply Clinics Foods Textiles Energy Rentals Packaging Travel Ceramics'.split()
+PRODUCT = 'Billing Dispatch Inventory Payroll Booking Returns Contracts Fleet'.split()
+
+
+class Scene:
+    """Everything visible, derived from the key."""
+
+    def __init__(self, key, clock=time.time):
+        self.key, self.clock = key, clock
+        r = random.Random(self.mac('scene'))
+        self.company, self.product = f'{r.choice(FIRST)} {r.choice(SECOND)}', r.choice(PRODUCT)
+        self.build = f'{r.randint(2, 9)}.{r.randint(0, 30)}.{r.randint(0, 9)}'
+        self.prefix = f'{self.product.lower()}-{r.choice(["sync", "batch", "export", "agent"])}-'
+        self.bundle = f'/assets/main.{self.mac("bundle")[:8]}.js'
+
+    def mac(self, text):
+        return hmac.new(self.key, text.encode('utf-8', 'replace'), hashlib.sha256).hexdigest()
+
+    def secret(self, week=None):
+        m = self.mac(f'week {self.week() if week is None else week}')
+        return dict(account=self.prefix + m[:5], password=m[5:25], token=f'{self.product[:3].lower()}_{m[25:57]}')
+
+    def week(self):
+        return int(self.clock() // WEEK)
+
+    def recognise(self, account='', password='', token=''):
+        """The bait account that owns these credentials, if any."""
+        for back in range(REMEMBER):
+            s = self.secret(self.week() - back)
+            if (token and same(token, s['token'])) or (same(account, s['account']) and same(password, s['password'])):
+                return s['account']
+        return ''
+
+    def is_bait_account(self, name):
+        return any(same(name, self.secret(self.week() - back)['account']) for back in range(REMEMBER))
+
+    def page(self, title, body):
+        return (f'<!DOCTYPE html>\n<html lang="en">\n<head><meta charset="utf-8"><title>{html.escape(title)} | {self.company}</title>\n'
+                f'<script defer src="{self.bundle}"></script></head>\n<body>\n<header>{self.company} {self.product}</header>\n<main>{body}</main>\n</body>\n</html>\n')
+
+
+def same(a, b):
+    return hmac.compare_digest(a.encode('utf-8', 'replace'), b.encode('utf-8', 'replace'))
+
+
+def load_key(file):
+    file = Path(file)
+    if not file.exists():
+        with os.fdopen(os.open(file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'w') as f:
+            f.write(secrets.token_hex(32))
+    return file.read_text().strip().encode()
+
+
+class Diary:
+    """Append-only JSON lines, readable only by the owner, with a size limit and one older file."""
+
+    def __init__(self, file, most=200 << 20):
+        self.file, self.most = Path(file), most
+
+    def write(self, **entry):
+        if self.file.exists() and self.file.stat().st_size > self.most:
+            os.replace(self.file, f'{self.file}.old')
+        with os.fdopen(os.open(self.file, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600), 'w', encoding='utf-8', errors='replace') as f:
+            f.write(json.dumps(entry, ensure_ascii=False) + '\n')
+
+    def read(self):
+        for file in (Path(f'{self.file}.old'), self.file):
+            if file.exists():
+                with open(file, encoding='utf-8', errors='replace') as f:
+                    for line in f:
+                        try:
+                            entry = json.loads(line)
+                        except ValueError:
+                            continue
+                        if isinstance(entry, dict):
+                            yield entry
+
+
+def trace(diary, account):
+    """Who was given this bait account, and who used it."""
+    out = {}
+    for e in diary.read():
+        for role in ('given', 'used', 'tried'):
+            if e.get(role) == account:
+                who = out.setdefault(e.get('client'), dict(first=e.get('when'), given=0, used=0, tried=0))
+                who[role] += 1
+    return out
+
+
+class Snare:
+    def __init__(self, scene, diary, proxies=(), delay=(.05, .3), patience=150, slots=200):
+        self.scene, self.diary, self.delay, self.patience, self.slots = scene, diary, delay, patience, slots
+        self.proxies = [ipaddress.ip_network(p, strict=False) for p in proxies]
+        self.visits, self.sessions, self.open, self.dripping = {}, set(), 0, 0
+
+    async def serve(self, host='127.0.0.1', port=8099):
+        return await asyncio.start_server(self.connection, host, port, limit=HEAD)
+
+    async def connection(self, reader, writer):
+        if self.open >= self.slots:
+            writer.close()
+            return
+        self.open += 1
+        try:
+            for _ in range(100):  # requests per connection
+                if not await self.exchange(reader, writer):
+                    break
+        except (asyncio.IncompleteReadError, asyncio.LimitOverrunError, asyncio.TimeoutError, ConnectionError, ValueError):
+            pass
+        finally:
+            self.open -= 1
+            writer.close()
+
+    async def exchange(self, reader, writer):
+        head = (await asyncio.wait_for(reader.readuntil(b'\r\n\r\n'), 30)).decode('latin-1').split('\r\n')
+        method, target, version = head[0].split(' ')
+        headers = {}
+        for line in head[1:]:
+            name, colon, value = line.partition(':')
+            if colon:
+                name = name.strip().lower()
+                headers[name] = f'{headers[name]}, {value.strip()}' if name in headers else value.strip()
+        length = int(headers.get('content-length') or 0)
+        if length < 0 or length > BODY or 'transfer-encoding' in headers:
+            await self.send(writer, method, 413, 'Payload Too Large', 'text/plain', {}, False)
+            return False
+        body = await asyncio.wait_for(reader.readexactly(length), 30) if length else b''
+        client = self.visitor(writer.get_extra_info('peername')[0], headers.get('x-forwarded-for', ''))
+        if len(self.visits) > 50000:
+            self.visits.clear()
+        self.visits[client] = self.visits.get(client, 0) + 1
+        path, query = split_target(target)
+        status, text, kind, extra, notes = self.answer(method, tidy(path), headers, body)
+        self.diary.write(when=round(self.scene.clock(), 3), client=client, method=method[:20], target=path[:500], parameters=names(parse_qsl(query, max_num_fields=50)) if query else [],
+                         status=status, agent=headers.get('user-agent', '')[:300], sec_fetch_site=headers.get('sec-fetch-site', ''), bytes=len(body), **notes)
+        await asyncio.sleep(random.uniform(*self.delay))
+        keep = version == 'HTTP/1.1' and headers.get('connection', '').lower() != 'close'
+        await self.send(writer, method, status, text, kind, extra, keep, self.visits[client] > self.patience)
+        return keep
+
+    def visitor(self, peer, forwarded):
+        try:
+            if any(ipaddress.ip_address(peer) in p for p in self.proxies):
+                return str(ipaddress.ip_address(forwarded.split(',')[-1].strip()))  # written by our proxy; the rest can be forged
+        except ValueError:
+            pass
+        return peer
+
+    async def send(self, writer, method, status, text, kind, extra, keep, slow=False):
+        data = text.encode()
+        lines = [f'HTTP/1.1 {status} {REASONS[status]}', 'Server: nginx', time.strftime('Date: %a, %d %b %Y %H:%M:%S GMT', time.gmtime()), f'Content-Type: {kind}',
+                 f'Content-Length: {len(data)}', f'Connection: {"keep-alive" if keep else "close"}', *(f'{k}: {v}' for k, v in extra.items())]
+        writer.write(('\r\n'.join(lines) + '\r\n\r\n').encode('latin-1', 'replace'))
+        if method == 'HEAD':
+            data = b''
+        if slow and data and self.dripping < 16:  # wastes the visitor's time, with a ceiling on ours
+            self.dripping += 1
+            try:
+                step = len(data) // 8 + 1
+                for i in range(0, len(data), step):
+                    writer.write(data[i:i + step])
+                    await writer.drain()
+                    await asyncio.sleep(random.uniform(.4, 1.2))
+            finally:
+                self.dripping -= 1
+        else:
+            writer.write(data)
+        await asyncio.wait_for(writer.drain(), 30)
+
+    def answer(self, method, path, headers, body):
+        """(status, text, content type, headers, notes for the diary)"""
+        s, now = self.scene, self.scene.secret()
+        page, plain, js = 'text/html; charset=utf-8', 'text/plain', 'application/json'
+        given = dict(bait=path.strip('/'), given=now['account'])
+        if path == '/':
+            return 302, '', page, {'Location': '/login'}, {}
+        if path == '/login' and method == 'POST':
+            fields = submitted(body)
+            account, password = fields.get('username', fields.get('user', '')), fields.get('password', '')
+            owner = s.recognise(account, password)
+            notes = dict(parameters_sent=names(fields.items()))
+            if owner:
+                ticket = secrets.token_urlsafe(24)
+                if len(self.sessions) > 10000:
+                    self.sessions.clear()
+                self.sessions.add(ticket)
+                return 302, '', page, {'Location': '/home', 'Set-Cookie': f'sid={ticket}; Path=/; HttpOnly; SameSite=Lax'}, dict(notes, used=owner)
+            if s.is_bait_account(account):
+                notes['tried'] = account
+            return 401, s.page('Welcome back', '<p class="error">These details are not correct.</p>'), page, {}, notes
+        if path == '/login':
+            return 200, s.page('Welcome back', '<h1>Welcome back</h1><form action="/login" method="post"><p>User<br><input name="username" autocomplete="username"></p><p>Password<br><input type="password" name="password"></p><p><button>Continue</button></p></form>'), page, {}, {}
+        if path == '/robots.txt':
+            return 200, 'User-agent: *\nDisallow: /home\nDisallow: /backup/\nDisallow: /api/\n', plain, {}, {}
+        if path == '/.env':
+            return 200, f'NODE_ENV=production\nRELEASE={s.build}\nSERVICE_ACCOUNT={now["account"]}\nSERVICE_PASSWORD={now["password"]}\nAPI_TOKEN={now["token"]}\n', plain, {}, given
+        if path == '/.git/config':
+            return 200, ('[core]\n\trepositoryformatversion = 0\n\tbare = false\n[remote "origin"]\n'
+                         f'\turl = https://{now["account"]}:{now["password"]}@git.{s.company.split()[0].lower()}.internal/{s.product.lower()}.git\n'), plain, {}, given
+        if path == '/backup':
+            return 403, s.page('Forbidden', '<p>You cannot list this folder.</p>') + f'<!-- nightly copy: /backup/{s.mac("folder")[:10]}/settings.json -->\n', page, {}, dict(bait='backup')
+        if path == f'/backup/{s.mac("folder")[:10]}/settings.json':  # only somebody who read the refusal gets here
+            return 200, json.dumps(dict(service=now['account'], password=now['password'], api=dict(base='/api/v1', token=now['token'])), indent=2) + '\n', js, {}, given
+        if path == s.bundle:
+            return 200, f'fetch("/api/v1/status").then(r=>r.json()).then(s=>document.title+=" "+s.release);\n//# sourceMappingURL={s.bundle.rsplit("/", 1)[1]}.map\n', 'application/javascript', {}, {}
+        if path == s.bundle + '.map':
+            source = f'// TODO: move to the vault\nconst service = {{ account: "{now["account"]}", password: "{now["password"]}" }};\n'
+            return 200, json.dumps(dict(version=3, sources=['src/service.ts'], sourcesContent=[source], names=[], mappings='AAAA')), js, {}, given
+        if path == '/api/openapi.json':
+            routes = {f'/{r}': dict(get=dict(summary=f'List {r}', security=[dict(token=[])], responses={'200': dict(description='A list')})) for r in ('customers', 'orders', 'documents')}
+            return 200, json.dumps(dict(openapi='3.0.3', info=dict(title=f'{s.product} API', version=s.build), servers=[dict(url='/api/v1')], paths=routes,
+                                        components=dict(securitySchemes=dict(token=dict(type='http', scheme='bearer'))))), js, {}, dict(bait='openapi')
+        if path == '/api/v1/status':
+            return 200, json.dumps(dict(status='ok', release=s.build)), js, {}, {}
+        owner = s.recognise(token=re.sub(r'(?i)^bearer\s+', '', headers.get('authorization', '')) or headers.get('x-api-key', ''))
+        cookie = re.search(r'(?:^|;\s*)sid=([\w-]+)', headers.get('cookie', ''))
+        inside = bool(owner) or bool(cookie and cookie[1] in self.sessions)
+        notes = dict(used=owner) if owner else {}
+        if path in ('/api/v1/customers', '/api/v1/orders', '/api/v1/documents'):
+            if not inside:
+                return 401, json.dumps(dict(error='A valid token is required')), js, {'WWW-Authenticate': 'Bearer'}, notes
+            r = random.Random(s.mac(path))
+            rows = [dict(id=r.randint(10000, 99999), name=f'{r.choice(FIRST)} {r.choice(SECOND)}', updated=f'2026-{r.randint(1, 12):02d}-{r.randint(1, 28):02d}') for _ in range(8)]
+            return 200, json.dumps(rows), js, {}, notes
+        if path == '/home':
+            return (200, s.page('Home', '<p>All jobs finished.</p><a href="/api/openapi.json">API description</a>'), page, {}, notes) if inside else (302, '', page, {'Location': '/login'}, notes)
+        return 404, s.page('Not found', '<p>This page does not exist.</p>'), page, {}, notes
+
+
+def submitted(body):
+    """Fields of a form or a JSON object."""
+    text = body.decode('utf-8', 'replace')
+    try:
+        data = json.loads(text)
+        return {str(k): v for k, v in data.items() if isinstance(v, str)} if isinstance(data, dict) else {}
+    except (ValueError, RecursionError):
+        pass
+    try:
+        return dict(parse_qsl(text, max_num_fields=50))
+    except ValueError:
+        return {}
+
+
+def names(pairs):
+    """Only plain field names: a visitor can put anything in a name too."""
+    return [k for k, _ in list(pairs)[:20] if re.fullmatch(r'[A-Za-z_][\w.\[\]-]{0,30}', k)]
+
+
+def sigma(scene):
+    """A rule for your SIEM: this account exists nowhere else."""
+    return f'''title: Bait account used outside the snare
+status: stable
+description: Accounts starting with this prefix exist only in the Arapuca snare. Whoever uses one read the bait.
+logsource:
+    product: windows
+    service: security
+detection:
+    logon:
+        EventID: [4624, 4625, 4768, 4771, 4776]
+        TargetUserName|startswith: '{scene.prefix}'
+    condition: logon
+level: critical
+'''
+
+
+def run(host, port, key_file, log, proxies):
+    async def main():
+        scene = Scene(load_key(key_file))
+        server = await Snare(scene, Diary(log), proxies).serve(host, port)
+        print(f'{scene.company} {scene.product} at http://{host}:{port}, diary in {log}', file=sys.stderr)
+        async with server:
+            await server.serve_forever()
+    try:
+        asyncio.run(main())
+    except KeyboardInterrupt:
+        pass

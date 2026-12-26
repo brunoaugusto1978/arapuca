@@ -1,0 +1,44 @@
+# Design
+
+## The mistake to avoid
+
+Blocking a real customer is worse than missing a noisy scanner. And an attacker can try to make you do it: post a page with an invisible image pointing at your bait, and every reader of that page seems to attack you.
+
+So each piece of evidence carries `forgeable`. A page controls which addresses a browser requests, in which order and when. It does not control the browser's User-Agent or its TLS handshake, and it cannot remove `Sec-Fetch-Site`. Quarantine needs at least one piece of evidence of that second sort.
+
+Services that open links other people post, such as chat previews and search engines, count as possible victims too.
+
+## Kinds, not points
+
+Points reward repetition. Arapuca counts independent kinds of evidence, listed in the [guide](guide.md#hunt). Reputation is a kind, but a weak one: addresses change hands.
+
+## Knowing what it cannot see
+
+- `borrowed_browser` stays silent until the log proves that real browsers reach it with the header: twenty of them, nine out of ten. Otherwise a proxy that removes it would turn everybody into a suspect.
+- A log full of internal addresses gets a warning instead of a verdict.
+- An address with five or more browsers or sessions is treated as shared.
+
+## Quarantine
+
+SQLite holds the state, so a change happens completely or not at all, two runs cannot collide, and there is a journal. If the database is damaged, everything stops and the lists in use stay as they are. If a limit is passed, nobody is added. Anything unclear about a finding, such as a missing date, means no.
+
+## The snare
+
+- Company, product, account names and paths come from a private key. There is no default installation to recognise.
+- All visitors see the same secrets, so comparing two addresses reveals nothing. The price: a secret used elsewhere points to everybody who read it that week, not to one address.
+- Old secrets are recomputed from the key, not stored.
+- After 150 requests answers slow down, on sixteen connections at most.
+- Paths that do not exist answer 404. A site that says yes to everything gives itself away.
+
+## Patterns
+
+Everything matched against a visitor's text has a bounded cost, and a test feeds each one the worst input we could think of.
+
+## Limits
+
+- An agent that drives a real browser looks like a person. It is reported and never held automatically.
+- An agent can use five browser names to look like a shared address. It is still reported.
+- A mail scanner posing as Chrome may look like `borrowed_browser`: allow yours.
+- `declared_tool` and `impossible_value` stop working when somebody edits a line.
+- `inspect` knows a handful of names from public reports. Finding nothing proves little.
+- None of this repairs a vulnerable application. Start with the [playbook](playbook.md).

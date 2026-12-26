@@ -1,0 +1,13 @@
+[Unit]
+Description=Arapuca: let go of whoever finished their time in quarantine
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/arapuca
+ExecStart=/usr/bin/python3 -m arapuca release --folder /etc/arapuca
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+NoNewPrivileges=yes
+ReadWritePaths=/etc/arapuca

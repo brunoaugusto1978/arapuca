@@ -1,0 +1,18 @@
+{
+  "about": "Public strings only. Tool names come from the ThreatDefence feeds (MIT, see NOTICE). They catch careless operators: one changed line defeats them.",
+  "tool_names": [
+    "0security", "agentic-bug-hunter", "antifox", "aria-x", "artex", "artexverify", "artx", "autopt", "blitzstrike", "clearwing", "clpz",
+    "cyberstrikeai", "cybermes", "decepticon", "guardian-cli", "hexstrike", "lazyown", "neurosploit", "norma/", "numasec", "nyxstrike",
+    "openhack", "pensar-apex", "pensarbot", "pentest-ai", "pentest-harness", "pentestcode", "pentestcopilot", "pentesterflow",
+    "pentestswarm", "ptai-api-discovery", "redamon", "scopeweaver", "spa-api-recon", "vigilo-greybox", "xalgorix"
+  ],
+  "impossible_values": [
+    "artex-probe", "artex_probe", "artex_write_probe", "artx_persist_ok", "nonexistent-i", "notvalidb64", "zz-no-such-key",
+    "zz_no_such_user", "zzq.nonexistent", "zzz-nonexistent", "zzz_nonexistent"
+  ],
+  "agent_tools": [
+    "add_intent", "graph_overview", "insert_assets", "prove_goal", "record_fact", "report_finding", "save_task_credential",
+    "search_all_worker_traces", "steer_work"
+  ],
+  "prompt_marks": ["[[ARTEX_DATA nonce=", "artex-exec-wrap"]
+}

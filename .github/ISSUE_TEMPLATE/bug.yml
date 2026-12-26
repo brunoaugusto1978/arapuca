@@ -1,0 +1,15 @@
+name: Bug / Erro
+description: Something does not work / Algo não funciona
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "Vulnerability? Use Security > Report a vulnerability. / Vulnerabilidade? Use Security > Report a vulnerability."
+  - type: input
+    id: version
+    attributes: {label: "Version / Versão", description: "python3 -m arapuca --version"}
+    validations: {required: true}
+  - type: textarea
+    id: what
+    attributes: {label: "Command, result and what you expected / Comando, resultado e o que esperava", description: "Remove addresses and personal data / Remova IPs e dados pessoais"}
+    validations: {required: true}
