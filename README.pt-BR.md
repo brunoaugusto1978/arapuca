@@ -17,7 +17,9 @@ Só precisa do Python 3.9 ou mais novo. Sem dependências, sem cadastro, e nenhu
 
 ## Por quê
 
-Ferramentas como ARTEX, PentAGI, HexStrike e CyberStrikeAI deixam um modelo de linguagem planejar uma invasão, executar e tentar de novo. A [CISA](https://www.cisa.gov/news-events/alerts/2026/11/30/defending-against-malicious-use-agentic-offensive-frameworks) e o [FBI](https://www.ic3.gov/PSA/2026/PSA261205) já alertaram que elas estão em ataques reais. Nome e endereço mudam em um minuto. Por isso, a Arapuca olha para o que é difícil mudar: identidade que não fecha, curiosidade por iscas e o jeito de uma máquina resolver um problema.
+Uma invasão costumava precisar de alguém no teclado. Hoje, um modelo de linguagem consegue planejar, executar e aprender com cada recusa, usando ferramentas como ARTEX, PentAGI, HexStrike e CyberStrikeAI. A [CISA](https://www.cisa.gov/news-events/alerts/2026/11/30/defending-against-malicious-use-agentic-offensive-frameworks) e o [FBI](https://www.ic3.gov/PSA/2026/PSA261205) já publicaram alertas.
+
+A resposta óbvia é bloquear mais rápido. Só que um bloqueio rápido pode ser apontado: quem descobre o que o dispara escolhe quem será bloqueado, inclusive os seus clientes. A Arapuca foi feita pensando nesse segundo problema tanto quanto no primeiro.
 
 ## O que a torna cuidadosa
 

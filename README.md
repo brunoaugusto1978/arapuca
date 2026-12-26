@@ -17,7 +17,9 @@ Python 3.9 or newer and nothing else. No dependencies, no account, no data sent 
 
 ## Why
 
-Tools such as ARTEX, PentAGI, HexStrike and CyberStrikeAI let a language model plan an intrusion, run it and try again. [CISA](https://www.cisa.gov/news-events/alerts/2026/11/30/defending-against-malicious-use-agentic-offensive-frameworks) and the [FBI](https://www.ic3.gov/PSA/2026/PSA261205) have both warned that they are being used in real attacks. Names and addresses change in a minute, so Arapuca looks at what is hard to change: identity that does not add up, curiosity about bait, and the way a machine works through a problem.
+An intrusion used to need a person at the keyboard. Today a language model can plan it, run it and learn from each refusal, with tools such as ARTEX, PentAGI, HexStrike and CyberStrikeAI. [CISA](https://www.cisa.gov/news-events/alerts/2026/11/30/defending-against-malicious-use-agentic-offensive-frameworks) and the [FBI](https://www.ic3.gov/PSA/2026/PSA261205) have both published warnings.
+
+The obvious answer is to block faster. But a fast blocker can be aimed: whoever learns what triggers it decides who gets blocked, your customers included. Arapuca was built around that second problem as much as the first.
 
 ## What makes it careful
 
