@@ -16,7 +16,7 @@ Points reward repetition. Arapuca counts independent kinds of evidence, listed i
 
 - `borrowed_browser` stays silent until the log proves that real browsers reach it with the header: twenty of them, nine out of ten. Otherwise a proxy that removes it would turn everybody into a suspect.
 - A log full of internal addresses gets a warning instead of a verdict.
-- An address with five or more browsers or sessions is treated as shared.
+- An address with five or more browsers or sessions is treated as shared. So is one where a browser loads whole pages, images and styles included, next to a script that attacks.
 
 ## Quarantine
 
@@ -37,7 +37,7 @@ Everything matched against a visitor's text has a bounded cost, and a test feeds
 ## Limits
 
 - An agent that drives a real browser looks like a person. It is reported and never held automatically.
-- An agent can use five browser names to look like a shared address. It is still reported.
+- An agent can use five browser names, or open pages in a real browser, to look like a shared address. It is still reported.
 - A mail scanner posing as Chrome may look like `borrowed_browser`: allow yours.
 - `declared_tool` and `impossible_value` stop working when somebody edits a line.
 - `inspect` knows a handful of names from public reports. Finding nothing proves little.

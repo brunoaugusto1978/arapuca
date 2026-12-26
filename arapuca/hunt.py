@@ -4,7 +4,7 @@ from collections import defaultdict
 from datetime import datetime, timezone
 
 from .events import LogReader, tidy
-from .signals import DEFAULT_LURES, DETECTORS, Visitor, must_send_origin
+from .signals import DEFAULT_LURES, DETECTORS, Visitor, is_script, must_send_origin
 
 ORDER = ('clear', 'watch', 'suspicious', 'hostile')
 
@@ -26,6 +26,10 @@ def why_not_hold(verdict, evidence, visitor):
         return 'not hostile'
     if visitor.shared:
         return 'several people seem to share this address'
+    if visitor.has_person:
+        return 'somebody also browses normally from this address'
+    if all(e.forgeable for e in evidence) and all(is_script(a) for a in visitor.agents):
+        return 'only its habits give this script away, and a badly written one can look the same'
     if all(e.forgeable for e in evidence):
         return 'a web page could have made an innocent browser do all of this'
     return ''

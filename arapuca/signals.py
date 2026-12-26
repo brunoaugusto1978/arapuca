@@ -28,6 +28,7 @@ def any_of(names):
 TOOL_NAME = re.compile(any_of(SIGNATURES['tool_names']), re.I)
 IMPOSSIBLE = re.compile('|'.join(re.escape(v) for v in SIGNATURES['impossible_values']), re.I)
 FETCHER = re.compile(r'bot\b|crawl|spider|preview|slack|whatsapp|telegram|discord|facebookexternalhit|linkedin|embedly|skype|teams', re.I)
+PAGE_PART = re.compile(r'\.(?:css|js|mjs|png|jpe?g|gif|svg|ico|woff2?|webp|avif)$', re.I)
 STATIC = re.compile(r'\.(?:css|png|jpe?g|gif|svg|ico|woff2?|webp|avif)$', re.I)
 DESCRIPTION = re.compile(r'(?:openapi|swagger)[\w.-]*\.(?:json|ya?ml)$|/api-docs$|\.js\.map$', re.I)
 INTERFACE = re.compile(r'/(?:api|rest|graphql|v\d{1,2})(?:/|$)', re.I)
@@ -68,6 +69,16 @@ class Visitor:
     def shared(self):
         """Several people seem to use this address."""
         return len({a for a in self.agents if is_browser(a)}) >= 5 or len({e.session for e in self.events if e.session}) >= 5
+
+    @property
+    def has_person(self):
+        """Somebody also browses from this address: one browser fetched a page AND the parts that a page needs."""
+        parts = defaultdict(set)
+        for e in self.events:
+            honest = is_browser(e.agent) and not FETCHER.search(e.agent) and not TOOL_NAME.search(e.agent)
+            if honest and e.origin != '' and 200 <= e.status < 400:  # origin '': a browser of today would have sent it
+                parts[e.agent].add(e.path if PAGE_PART.search(e.path) else 'page')
+        return any('page' in p and len(p) >= 3 for p in parts.values())
 
     def bursts(self, gap):
         groups = [[self.events[0]]]

@@ -179,6 +179,26 @@ class Judging(unittest.TestCase):
     def test_a_shared_address_is_not_held(self):
         self.assertFalse(finding(*(row(t=i, session=f'p{i}') for i in range(6)), row(BOTH, agent='curl/8'))['hold'])
 
+    def test_a_home_is_not_held(self):
+        def page(*targets, **k):
+            return [row(t, t=i, **dict(dict(sec_fetch_site='same-origin'), **k)) for i, t in enumerate(targets)]
+        attack, whole = row(BOTH, t=99, agent='curl/8', status=404), ('/', '/a.css', '/b.js')
+        f = finding(*page(*whole), attack)
+        self.assertEqual((f['verdict'], f['hold']), ('hostile', False))
+        self.assertIn('browses normally', f['needs_person'])
+        plain = [f'8.8.8.8 - - [20/Dec/2026:10:00:0{i} +0000] "GET {t} HTTP/1.1" 200 1 "-" "{a}"' for i, (t, a) in enumerate([(w, CHROME) for w in whole] + [(BOTH, 'curl/8')])]
+        self.assertFalse(finding(*plain)['hold'])  # a log without that header
+        # none of these proves that somebody is there
+        for other in (page('/'), page('/a.css', '/b.js', '/c.png'), page('/', '/a.css', '/a.css'), page(*whole, sec_fetch_site=''), page(*whole, status=404),
+                      page(*whole, agent='Mozilla/5.0 (compatible; RedAmon/4.7)'), page(*whole, agent=CHROME + ' Googlebot/2.1'), page(*whole, agent='curl/8')):
+            self.assertTrue(finding(*other, attack)['hold'], other)
+
+    def test_the_reason_fits_the_visitor(self):
+        script = [row(f'/x{i}', t=i, agent='python-requests/2', status=404) for i in range(30)] + [
+            row('/openapi.json', t=40, agent='python-requests/2')] + [row(f'/api/{i}?q=../../../x', t=41 + i, agent='python-requests/2', status=404) for i in range(4)]
+        self.assertIn('script', finding(*script)['needs_person'])
+        self.assertIn('web page', finding(row(BOTH))['needs_person'])
+
     def test_a_script_that_takes_the_bait_is_held(self):
         self.assertTrue(finding(row(BOTH, agent='python-requests/2'))['hold'])
 

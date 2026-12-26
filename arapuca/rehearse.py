@@ -87,6 +87,15 @@ def office(s):
     return [me]
 
 
+def home(s):
+    """A family and an infected computer behind one address."""
+    me, t, a = s.address(), s.r.randint(0, 40000), CHROME.format(142)
+    for i, target in enumerate(('/', '/site.css', '/app.js', '/logo.png')):
+        s.act(me, t + i * .1, target, a, origin='none' if i == 0 else 'same-origin')
+    s.act(me, t + 500, '/.env?u=zz_no_such_user', 'curl/8.7', 404)
+    return [me]
+
+
 def crawler(s):
     """A search engine following old links."""
     me, t = s.address(), s.r.randint(0, 20000)
@@ -117,7 +126,7 @@ def public(s, people=300):
 
 # what should happen to each character
 CAST = {loud_agent: 'held', patient_impostor: 'held', thinker: 'reported', relay: 'joined',
-        tricked_visitor: 'free', office: 'free', crawler: 'clear', link_preview: 'free', public: 'clear'}
+        tricked_visitor: 'free', office: 'free', home: 'free', crawler: 'clear', link_preview: 'free', public: 'clear'}
 
 
 def rehearse(seed=1, save=None):
