@@ -1,0 +1,137 @@
+# Guia
+
+[English](guide.md)
+
+Siga esta ordem. Cada etapa já é útil sozinha, e a quarentena é a última.
+
+**Medir → caçar por algumas semanas → armar a isca → isolar.**
+
+Para digitar `arapuca` em vez de `python3 -m arapuca`: `pip install .`
+
+## O log
+
+Lidos como estão: logs de texto do nginx, Apache e lighttpd, Caddy, Traefik, balanceador da AWS e AWS WAF. Qualquer outro produto serve se gravar um objeto JSON por linha com `when`, `client`, `method`, `target`, `status` e `agent`.
+
+Três campos extras abrem os olhos dela. A configuração escrita pelo `edge` registra os dois primeiros:
+
+| Campo | O que revela |
+|---|---|
+| `sec_fetch_site` | Um script vestido de Chrome. Navegadores reais sempre enviam esse cabeçalho em HTTPS |
+| `session`: um pedaço curto do cookie, nunca inteiro | Um atacante usando muitos endereços |
+| `ja4` ou `tls` | O mesmo, e um programa usando muitos nomes |
+
+**Atrás de CDN ou balanceador**, o log pode mostrar o endereço dele em vez do visitante. Diga quem pode informar o visitante:
+
+```bash
+python3 -m arapuca hunt waf.jsonl --proxy 198.51.100.0/24 --header true-client-ip
+```
+
+## measure
+
+```bash
+python3 -m arapuca measure access.log
+```
+
+Imprime contagens, nunca um visitante, então pode ser mostrado a qualquer pessoa. `ready` é o veredito e `reasons` explica. `noisy` lista sinais fracos que disparam demais no seu site: passe-os no `--ignore`. `cannot_see` lista o que falta no seu log.
+
+## hunt
+
+```bash
+python3 -m arapuca hunt access.log --json > report.json
+```
+
+| Sinal | Tipo | Forte | Nenhuma página consegue causar |
+|---|---|---|---|
+| `declared_tool`: diz o próprio nome | identidade | sim | sim |
+| `borrowed_browser`: navegador sem os cabeçalhos dele | identidade | | sim |
+| `one_handshake_many_names`: uma impressão TLS, três programas | identidade | | sim |
+| `lure_touched`: pediu a isca | isca | sim | só vindo de script |
+| `impossible_value`: valores inventados que agentes repetem | sondagem | sim | só vindo de script |
+| `thinking_rhythm`: rajadas desiguais, pausas iguais | ritmo | | |
+| `refused_sweep`: muitos caminhos, a maioria recusada | varredura | | |
+| `reads_the_manual`, `checks_its_work` | sequência | | |
+| `attack_payload`, `unsigned_token` | payload | | |
+| `toolbox`: três ferramentas em uma hora | ferramentas | | |
+| `reported_address`: está em uma lista passada no `--feed` | reputação | | |
+
+**Hostil** significa um sinal forte mais outro tipo, ou três tipos. `hold` diz se uma máquina pode agir sozinha, e `needs_person` diz por que não.
+
+As iscas embutidas são `/.env`, `/.git/config` e `/.aws/credentials`. O `--lure` as substitui.
+
+## snare
+
+```bash
+python3 -m arapuca snare --proxy 127.0.0.1/32          # atrás do seu servidor web
+python3 -m arapuca snare --trace <conta>               # quem recebeu, quem usou
+python3 -m arapuca snare --sigma > bait.yml            # regra para o seu SIEM
+```
+
+Rode em uma máquina sem rota para a produção. A primeira execução cria o `snare.key`, e o site inteiro deriva dele: mantenha em segredo e com cópia. Os segredos mudam toda semana e são reconhecidos por doze semanas.
+
+O diário registra nomes de campos, nunca os valores, porque o visitante pode ser uma pessoa real.
+
+## edge
+
+```bash
+python3 -m arapuca release --folder /etc/arapuca       # cria as listas vazias
+python3 -m arapuca edge nginx --app 127.0.0.1:8080 --snare 127.0.0.1:8099 --out /etc/arapuca
+```
+
+Também `apache`, `haproxy`, `caddy`, `lighttpd` e `traefik`. Cada arquivo diz onde deve ser incluído. **Antes, confira se `/.env`, `/.git/config`, `/.aws/credentials` e `/backup` não são caminhos reais seus.** Para testar com o seu próprio binário, sem root:
+
+```bash
+python3 deploy/try_edge.py nginx /usr/sbin/nginx
+```
+
+## hold e release
+
+```bash
+python3 -m arapuca hold report.json --folder /etc/arapuca --allow-file allow.txt            # só mostra
+python3 -m arapuca hold report.json --folder /etc/arapuca --allow-file allow.txt --apply
+python3 -m arapuca release 203.0.113.7 --folder /etc/arapuca
+python3 -m arapuca held --journal --folder /etc/arapuca
+```
+
+No `allow.txt`, um por linha: escritórios, parceiros, monitoramento, testadores autorizados e o scanner que abre os links dos seus e-mails.
+
+O prazo conta do último pedido visto, então um log antigo não isola ninguém. **As listas não encolhem sozinhas**, exceto no nftables: rode o `release` a cada minuto, por exemplo com as unidades de [`deploy/`](../deploy). A Arapuca nunca recarrega o seu servidor nem chama uma API.
+
+| Lista | Para |
+|---|---|
+| `held.map` | nginx, Apache |
+| `held.txt` | HAProxy e qualquer outro |
+| `held.caddy`, `held.lighttpd`, `held.traefik.yml` | Caddy, lighttpd, Traefik |
+| `held.nft` | Firewall, só se os visitantes conectam direto nele |
+| `held.cloudflare.json`, `held.aws-ipv4.json`, `held.aws-ipv6.json` | Cloudflare, AWS WAF |
+
+## inspect e gateway
+
+```bash
+sudo python3 -m arapuca inspect --seconds 600
+python3 -m arapuca inspect --root /mnt/image
+python3 -m arapuca gateway requests.jsonl
+```
+
+## Códigos de saída
+
+| | 0 | 1 | 2 | 3 | 4 |
+|---|---|---|---|---|---|
+| `measure` | pronto | não pronto | | | erro |
+| `hunt` | ninguém hostil | visitante hostil ou campanha | maioria das linhas ilegível | | erro |
+| `hold` | feito | | | limite excedido, ninguém adicionado | erro, listas intactas |
+| `inspect` | nada achado | algo grave | **não terminou** | | erro |
+| `rehearse`, `gateway` | como esperado, nada | veredito errado, algo achado | | | erro |
+
+Um erro no próprio comando também retorna 2.
+
+## Problemas comuns
+
+| Você vê | Faça |
+|---|---|
+| "Almost every request comes from an internal address" | Use `--proxy` ou faça o servidor registrar o endereço real |
+| "lines could not be read" | Compare o seu formato com a seção sobre logs |
+| Hostil, mas "needs a person" | Leia o motivo: em geral, o visitante pode ser uma vítima |
+| "seen too long ago" | O log é antigo. Cace em linhas recentes |
+| "a limit was passed" | Regra ruim, endereço errado no log ou uma campanha. Veja o relatório antes de aumentar |
+| "the quarantine database cannot be used" | As listas em uso não foram tocadas. Separe o `quarantine.db` e recomece |
+| Alguém foi isolado por engano | Use `release` no endereço e inclua no `allow.txt` |

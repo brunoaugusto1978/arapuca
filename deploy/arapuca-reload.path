@@ -1,0 +1,8 @@
+[Unit]
+Description=Arapuca: notice when the quarantine changes
+
+[Path]
+PathChanged=/etc/arapuca/held.map
+
+[Install]
+WantedBy=multi-user.target

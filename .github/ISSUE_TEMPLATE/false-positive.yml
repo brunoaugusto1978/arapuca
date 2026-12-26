@@ -1,0 +1,15 @@
+name: False positive or miss / Falso positivo ou falha de detecção
+description: A signal fired wrongly, or did not fire / Um sinal disparou errado ou não disparou
+labels: [detection]
+body:
+  - type: input
+    id: signal
+    attributes: {label: "Signal / Sinal", placeholder: refused_sweep}
+    validations: {required: true}
+  - type: textarea
+    id: measure
+    attributes: {label: "Output of measure / Saída do measure", description: "Counts only, safe to share / Só contagens, seguro compartilhar", render: json}
+  - type: textarea
+    id: why
+    attributes: {label: "What was the client really? / O que o cliente era de verdade?"}
+    validations: {required: true}

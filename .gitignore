@@ -1,0 +1,9 @@
+__pycache__/
+*.egg-info/
+build/
+dist/
+/quarantine/
+snare.key
+snare.jsonl*
+report.json
+allow.txt
