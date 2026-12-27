@@ -4,7 +4,7 @@ from collections import defaultdict
 from datetime import datetime, timezone
 
 from .events import LogReader, tidy
-from .signals import DEFAULT_LURES, DETECTORS, Visitor, is_script, must_send_origin
+from .signals import DEFAULT_LURES, DETECTORS, Visitor, is_script, must_send_origin, product
 
 ORDER = ('clear', 'watch', 'suspicious', 'hostile')
 
@@ -15,7 +15,7 @@ def weigh(evidence):
     strong = any(e.strong for e in evidence)
     if (strong and len(kinds) >= 2) or len(kinds) >= 3:
         return 'hostile'
-    if strong or len(kinds) == 2 or any(not e.forgeable for e in evidence):
+    if strong or len(kinds) == 2 or any(e.notable or not e.forgeable for e in evidence):
         return 'suspicious'
     return 'watch' if evidence else 'clear'
 
@@ -39,6 +39,12 @@ def origin_is_reliable(visitors):
     """Do real browsers reach this log with Sec-Fetch-Site? Plain HTTP or a proxy may remove it for everybody."""
     claims = [any(e.origin for e in events) for events in visitors.values() if any(e.origin is not None and must_send_origin(e.agent) for e in events)]
     return len(claims) >= 20 and sum(claims) >= .9 * len(claims)
+
+
+def installed_products(visitors, lures):
+    """Products this site answers for: whoever asks for them may be a customer. Lures do not count, because the snare answers them."""
+    answered = {e.path for events in visitors.values() for e in events if 200 <= e.status < 300}
+    return {product(p) for p in answered if tidy(p) not in lures} - {None}
 
 
 def network(address):
@@ -107,10 +113,11 @@ def hunt(lines, lures=DEFAULT_LURES, proxies=(), header='x-forwarded-for', ignor
         for name, seen in (('status', e.status), ('tls', e.tls), ('session', e.session), ('origin', e.origin is not None)):
             fields[name] += bool(seen)
     lures, reliable = {tidy(x) for x in lures}, origin_is_reliable(visitors)
+    installed = installed_products(visitors, lures)
     reported, ignore = listed_visitors(visitors, reported), frozenset(ignore)
     findings = []
     for client, events in visitors.items():
-        v = Visitor(client, events, lures, reliable, reported)
+        v = Visitor(client, events, lures, reliable, reported, installed)
         evidence = [e for e in (d(v) for d in DETECTORS) if e and (e.strong or e.signal not in ignore)]
         if not evidence:
             continue
@@ -154,7 +161,7 @@ def measure(report, most=.001):
         stop.append(f"{verdicts['hostile']} visitors look hostile: review them by hand.")
     if holds:
         stop.append(f'{holds} would be held: confirm each one.')
-    blind = dict(status='refused_sweep and checks_its_work', tls='one_handshake_many_names and half of the campaigns',
+    blind = dict(status='refused_sweep, foreign_software and checks_its_work', tls='one_handshake_many_names and half of the campaigns',
                  session='campaigns that share a session', origin='borrowed_browser')
     return dict(ready=not stop, reasons=stop, visitors=report['visitors'], verdicts=verdicts, would_hold=holds,
                 signals={s: dict(visitors=n, share=round(n / total, 5)) for (s, _), n in sorted(count.items(), key=lambda x: -x[1])},

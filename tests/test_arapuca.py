@@ -20,6 +20,7 @@ from arapuca.hunt import hunt, measure
 from arapuca.inspect_host import inspect
 from arapuca.quarantine import Quarantine
 from arapuca.rehearse import rehearse
+from arapuca.signals import DEFAULT_LURES
 
 ROOT = Path(__file__).resolve().parent.parent
 CHROME = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36'
@@ -147,6 +148,38 @@ class Detecting(unittest.TestCase):
         self.assertNotIn('borrowed_browser', signals(*(p.replace('none', '') for p in people), *fake))
         self.assertNotIn('borrowed_browser', signals(*people, *fake, row(t=5, sec_fetch_site='none')))
         self.assertNotIn('borrowed_browser', signals(*people, *(f.replace('Safari', 'Googlebot/2.1 Safari') for f in fake)))
+
+    def scan(self, *targets, step=1, **k):
+        return [row(t, t=i * step, **dict(dict(status=404), **k)) for i, t in enumerate(targets)]
+
+    def test_foreign_software(self):
+        # lists that scanners sent to a small static site in its first day in the log
+        lists = (('/wp-admin/css/', '/.well-known/', '/sites/default/files/', '/admin/controller/extension/extension/', '/uploads/', '/images/', '/files/'),
+                 ('/aaa.php', '/wp-content/ggg.php', '/zkk.php', '/admin.php/ss.php', '/r.php'), [f'/{x}/wp-includes/wlwmanifest.xml' for x in ('blog', 'web', 'shop', 'cms', '2019')],
+                 ('/wp-login.php', '/administrator/', '/wp-json/', '/administrator/manifests/files/joomla.xml', '/xmlrpc.php'))
+        for targets in lists:
+            for agent in (CHROME, 'curl/8', ''):
+                f = finding(*self.scan(*targets, agent=agent))
+                self.assertEqual((f['verdict'], f['hold'], [e['signal'] for e in f.get('evidence', [])]), ('suspicious', False, ['foreign_software']), targets)
+        php = lists[1]
+        self.assertEqual(signals(*self.scan(*php), ignore=['foreign_software']), set())
+        for what, rows in dict(few=self.scan(*php[:4]), repeated=self.scan(*['/a.php'] * 9), slow=self.scan(*php, step=200), found=self.scan(*php, status=200), moved=self.scan(*php, status=301),
+                               crawler=self.scan(*php, agent='Mozilla/5.0 (compatible; bingbot/2.0)'), old_page=self.scan(*(f'/wp-content/uploads/{i}.{x}' for i, x in enumerate(('jpg', 'css', 'js', 'png', 'gif', 'woff2')))),
+                               well_known=self.scan(*(f'/.well-known/{i}' for i in range(9))), ordinary=self.scan(*(f'/page/{i}' for i in range(9)))).items():
+            self.assertNotIn('foreign_software', signals(*rows), what)
+
+    def test_software_that_the_site_has_is_not_foreign(self):
+        scan = self.scan('/a.php', '/b.php', '/c.php', '/d.php', '/e.php')
+        self.assertNotIn('foreign_software', signals(*scan, row('/index.php', client='9.9.9.9')))
+        self.assertIn('foreign_software', signals(*scan, row('/index.php', client='9.9.9.9', status=404)))
+        hidden = self.scan('/.svn/entries', '/.ssh/id_rsa', '/.npmrc', '/.docker/config.json', '/.vscode/sftp.json')
+        self.assertIn('foreign_software', signals(*hidden, row('/.env', client='9.9.9.9')))  # that answer came from the snare
+
+    def test_a_person_with_old_links_is_not_a_scanner(self):
+        links = self.scan('/a.php', '/b.php', '/c.php', '/d.php', '/e.php')
+        self.assertNotIn('foreign_software', signals(row('/site.css', t=2), *links))
+        self.assertIn('foreign_software', signals(row('/site.css', t=2, agent=CHROME.replace('142', '141')), *links))  # somebody else at that address
+        self.assertIn('foreign_software', signals(row('/site.css', t=2, status=404), *links))
 
     def test_one_broken_link_is_not_a_campaign(self):
         same = [row('/gone', client=f'8.{i}.8.8', t=i, status=404, tls='x') for i in range(60)]
@@ -408,8 +441,17 @@ class Edge(unittest.TestCase):
                 self.assertNotRegex(s, re.compile(p, re.I))
 
     def test_the_snare_answers_every_lure(self):
-        for p in ('/.env', '/.git/config'):
+        scene = snare.Scene(b'key')
+        s = snare.Snare(scene, None)
+        for p in DEFAULT_LURES:
             self.assertRegex(p, edge.LURES)
+            for spelling in (p, p.upper(), '/' + p):
+                status, text, _, _, notes = s.answer('GET', tidy(spelling), {}, b'')
+                self.assertEqual((status, 'bait' in notes), (200, True), spelling)
+                self.assertEqual(scene.secret()['password'] in text, 'given' in notes, spelling)
+                self.assertEqual('given' in notes, p != '/.git/HEAD', spelling)
+        for p in ('/.env.example.txt', '/.git/HEADER', '/.envrc', '/x/.git/HEAD'):
+            self.assertNotRegex(p, edge.LURES)
 
 
 class Machines(Folder):

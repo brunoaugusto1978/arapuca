@@ -2,14 +2,14 @@
 
 One description of what to match, one small writer per server.
 """
-from .signals import SIGNATURES, any_of
+from .signals import DEFAULT_LURES, SIGNATURES, any_of
 
 TOOLS = any_of(SIGNATURES['tool_names'])
 VALUES = '|'.join(v.replace('.', r'\.') for v in SIGNATURES['impossible_values'])
-LURES = r'^/(?:\.env|\.git/config|\.aws/credentials|backup(?:/.*)?)$'
+LURES = '^/(?:' + '|'.join(x[1:].replace('.', r'\.') for x in DEFAULT_LURES) + '|backup(?:/.*)?)$'
 MANUALS = r'\.(?:js|css)\.map$|^/(?:swagger|redoc)(?:/|$)|/(?:swagger-ui(?:\.html)?|api-docs(?:\.ya?ml)?|(?:openapi|swagger)\.(?:json|ya?ml))(?:/|$)'
 NOTE = '''Made by: python3 -m arapuca edge {0}
-Before use: /.env, /.git/config, /.aws/credentials and /backup must not be real paths of yours.
+Before use: /.env and its copies, /.git, /.aws/credentials and /backup must not be real paths of yours.
 Behind a CDN, configure its address ranges as trusted first, or every visitor will look like the CDN.'''
 
 

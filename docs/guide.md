@@ -49,6 +49,7 @@ python3 -m arapuca hunt access.log --json > report.json
 | `impossible_value`: made-up values agents repeat | probe | yes | only from a script |
 | `thinking_rhythm`: uneven bursts, even pauses | tempo | | |
 | `refused_sweep`: many paths, mostly refused | sweep | | |
+| `foreign_software`: things of products this site does not have | sweep | | |
 | `reads_the_manual`, `checks_its_work` | sequence | | |
 | `attack_payload`, `unsigned_token` | payload | | |
 | `toolbox`: three tools in an hour | tools | | |
@@ -56,7 +57,9 @@ python3 -m arapuca hunt access.log --json > report.json
 
 **Hostile** means one strong signal plus another kind, or three kinds. `hold` says whether a machine may act alone, and `needs_person` says why not.
 
-Built-in lures are `/.env`, `/.git/config` and `/.aws/credentials`. `--lure` replaces them.
+`foreign_software` alone is enough for **suspicious**: five paths, or three products, in ten minutes. Most visitors it finds are ordinary scanners, not AI agents. It says nothing about a product your site answers for.
+
+Built-in lures are `/.env` and its usual copies (`.bak`, `.dev`, `.local`, `.old`, `.production`, `.save`), `/.git/config`, `/.git/HEAD` and `/.aws/credentials`. `--lure` replaces them.
 
 ## snare
 
@@ -77,7 +80,7 @@ python3 -m arapuca release --folder /etc/arapuca       # creates the empty lists
 python3 -m arapuca edge nginx --app 127.0.0.1:8080 --snare 127.0.0.1:8099 --out /etc/arapuca
 ```
 
-Also `apache`, `haproxy`, `caddy`, `lighttpd` and `traefik`. Each file says where to include it. **Check first that `/.env`, `/.git/config`, `/.aws/credentials` and `/backup` are not real paths of yours.** To try it on your own binary without root:
+Also `apache`, `haproxy`, `caddy`, `lighttpd` and `traefik`. Each file says where to include it. **Check first that `/.env` and its copies, `/.git`, `/.aws/credentials` and `/backup` are not real paths of yours.** To try it on your own binary without root:
 
 ```bash
 python3 deploy/try_edge.py nginx /usr/sbin/nginx

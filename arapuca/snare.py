@@ -21,8 +21,10 @@ from pathlib import Path
 from urllib.parse import parse_qsl
 
 from .events import split_target, tidy
+from .signals import DEFAULT_LURES
 
 WEEK = 7 * 86400
+SETTINGS = {tidy(x) for x in DEFAULT_LURES if x.startswith('/.env')}
 REMEMBER = 12            # weeks in which an old secret is still recognised
 BODY, HEAD = 64 * 1024, 16 * 1024
 REASONS = {200: 'OK', 302: 'Found', 401: 'Unauthorized', 403: 'Forbidden', 404: 'Not Found', 405: 'Method Not Allowed', 413: 'Payload Too Large'}
@@ -221,8 +223,13 @@ class Snare:
             return 200, s.page('Welcome back', '<h1>Welcome back</h1><form action="/login" method="post"><p>User<br><input name="username" autocomplete="username"></p><p>Password<br><input type="password" name="password"></p><p><button>Continue</button></p></form>'), page, {}, {}
         if path == '/robots.txt':
             return 200, 'User-agent: *\nDisallow: /home\nDisallow: /backup/\nDisallow: /api/\n', plain, {}, {}
-        if path == '/.env':
+        if path in SETTINGS:
             return 200, f'NODE_ENV=production\nRELEASE={s.build}\nSERVICE_ACCOUNT={now["account"]}\nSERVICE_PASSWORD={now["password"]}\nAPI_TOKEN={now["token"]}\n', plain, {}, given
+        if path == '/.git/head':
+            return 200, 'ref: refs/heads/main\n', plain, {}, dict(bait='.git/head')
+        if path == '/.aws/credentials':
+            return 200, (f'[default]\nendpoint_url = https://storage.{s.company.split()[0].lower()}.internal\n'
+                         f'aws_access_key_id = {now["account"]}\naws_secret_access_key = {now["password"]}\n'), plain, {}, given
         if path == '/.git/config':
             return 200, ('[core]\n\trepositoryformatversion = 0\n\tbare = false\n[remote "origin"]\n'
                          f'\turl = https://{now["account"]}:{now["password"]}@git.{s.company.split()[0].lower()}.internal/{s.product.lower()}.git\n'), plain, {}, given

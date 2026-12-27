@@ -96,6 +96,14 @@ def home(s):
     return [me]
 
 
+def treasure_hunter(s):
+    """Tries every door of programs that this site does not have."""
+    me, t = s.address(), s.r.randint(0, 40000)
+    for i, target in enumerate(('/wp-login.php', '/xmlrpc.php', '/administrator/', '/phpmyadmin/', '/sites/default/files/', '/old.sql')):
+        s.act(me, t + i, target, CHROME.format(124), 404)
+    return [me]
+
+
 def crawler(s):
     """A search engine following old links."""
     me, t = s.address(), s.r.randint(0, 20000)
@@ -125,7 +133,7 @@ def public(s, people=300):
 
 
 # what should happen to each character
-CAST = {loud_agent: 'held', patient_impostor: 'held', thinker: 'reported', relay: 'joined',
+CAST = {loud_agent: 'held', patient_impostor: 'held', thinker: 'reported', relay: 'joined', treasure_hunter: 'noticed',
         tricked_visitor: 'free', office: 'free', home: 'free', crawler: 'clear', link_preview: 'free', public: 'clear'}
 
 
@@ -145,7 +153,7 @@ def rehearse(seed=1, save=None):
     for f, fate in CAST.items():
         mine = [by.get(a) for a in roles[f]]
         ok = dict(held=lambda: all(x and x['hold'] for x in mine), reported=lambda: all(x and x['verdict'] == 'hostile' for x in mine),
-                  joined=lambda: any(set(roles[f]) == c for c in joined), free=lambda: not any(x and x['hold'] for x in mine),
+                  noticed=lambda: all(x and x['verdict'] == 'suspicious' for x in mine), joined=lambda: any(set(roles[f]) == c for c in joined), free=lambda: not any(x and x['hold'] for x in mine),
                   clear=lambda: not any(x and x['verdict'] in ('suspicious', 'hostile') for x in mine) and not any(set(roles[f]) & c for c in joined))[fate]()
         out.append((f.__name__.replace('_', ' '), fate, ok))
     return out

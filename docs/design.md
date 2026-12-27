@@ -38,6 +38,7 @@ Everything matched against a visitor's text has a bounded cost, and a test feeds
 
 - An agent that drives a real browser looks like a person. It is reported and never held automatically.
 - An agent can use five browser names, or open pages in a real browser, to look like a shared address. It is still reported.
+- `foreign_software` misses a scanner that asks for one or two things, one that calls itself a search engine, one that loads a picture or a style first, and every product that the site has. A site that answers 200 to everything silences it.
 - A mail scanner posing as Chrome may look like `borrowed_browser`: allow yours.
 - `declared_tool` and `impossible_value` stop working when somebody edits a line.
 - `inspect` knows a handful of names from public reports. Finding nothing proves little.

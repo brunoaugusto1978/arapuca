@@ -17,7 +17,7 @@ from urllib.parse import unquote_plus
 from .events import LONGEST_URL, tidy
 
 SIGNATURES = json.loads((Path(__file__).parent / 'signatures.json').read_text(encoding='utf-8'))
-DEFAULT_LURES = ('/.env', '/.git/config', '/.aws/credentials')
+DEFAULT_LURES = ('/.env', *(f'/.env.{x}' for x in ('bak', 'dev', 'local', 'old', 'production', 'save')), '/.git/config', '/.git/HEAD', '/.aws/credentials')
 
 
 def any_of(names):
@@ -35,6 +35,13 @@ INTERFACE = re.compile(r'/(?:api|rest|graphql|v\d{1,2})(?:/|$)', re.I)
 PAYLOAD = re.compile(
     r"\.\./\.\./|/etc/(?:passwd|shadow)\b|\bwin\.ini\b|169\.254\.169\.254|metadata\.google\.internal|\$\{jndi:|\{\{\d{1,6}\*\d{1,6}\}\}|\$\{\d{1,6}\*\d{1,6}\}"
     r"|\bunion[\s/*]{1,12}(?:all[\s/*]{1,12})?select\b|'\s{0,4}(?:or|and)\s{1,4}'?\d{1,6}'?\s{0,4}=|\b(?:pg_)?sleep\(\d|\bbenchmark\(\d|<script\b|php://filter", re.I)
+# Paths that belong to one product. Pictures, styles and scripts are left out: an old page in somebody's cache still asks for them.
+PRODUCTS = {
+    'WordPress': r'/wp-|/xmlrpc\.php', 'Joomla': r'/administrator(?:/|$)', 'Drupal': r'/sites/default/', 'OpenCart': r'/admin/controller/', 'PHP': r'\.php\d?(?:/|$)',
+    'ASP': r'\.aspx?$', 'Java': r'\.jspx?$|/manager/html$|/actuator(?:/|$)|/solr/', 'a database panel': r'/(?:phpmyadmin|pma|adminer)(?:/|$)', 'CGI': r'/cgi-bin/',
+    'hidden files': r'/\.(?!well-known(?:/|$))[a-z]', 'forgotten copies': r'\.(?:sql|bak|old|save|swp)$'}
+ANY_PRODUCT = re.compile('|'.join(PRODUCTS.values()), re.I)
+PRODUCTS = {k: re.compile(v, re.I) for k, v in PRODUCTS.items()}
 TOKEN = re.compile(r'\b(eyJ[\w-]{5,600})\.[\w-]*\.?')
 VERSION = re.compile(r'(Chrome|Firefox)/(\d{1,4})')
 SOFTWARE = {'curl': r'^curl/', 'wget': r'^wget/', 'python': r'python-requests|python-urllib|python-httpx|aiohttp', 'go': r'^go-http-client', 'ffuf': r'fuzz faster',
@@ -49,14 +56,15 @@ class Evidence:
     detail: str
     strong: bool = False
     forgeable: bool = True
+    notable: bool = False  # worth showing by itself, but no reason to call anybody hostile
 
 
 class Visitor:
     """Everything one address did, in order, with the views the detectors share."""
 
-    def __init__(self, client, events, lures=(), origin_is_reliable=False, reported=()):
+    def __init__(self, client, events, lures=(), origin_is_reliable=False, reported=(), installed=()):
         self.client, self.events = client, sorted(events, key=lambda e: e.when)
-        self.lures, self.origin_is_reliable, self.reported = lures, origin_is_reliable, reported
+        self.lures, self.origin_is_reliable, self.reported, self.installed = lures, origin_is_reliable, reported, installed
         self.agents = {e.agent for e in self.events}
         self.paths = {e.path for e in self.events}
         self.loads_assets = any(STATIC.search(p) for p in self.paths)
@@ -102,6 +110,11 @@ def must_send_origin(agent):
     """Claims to be a browser that always sends Sec-Fetch-Site over HTTPS."""
     m = VERSION.search(agent) if is_browser(agent) and not FETCHER.search(agent) else None
     return bool(m) and int(m[2]) >= (80 if m[1] == 'Chrome' else 90)
+
+
+def product(path):
+    if ANY_PRODUCT.search(path) and not PAGE_PART.search(path):
+        return next(n for n, rx in PRODUCTS.items() if rx.search(path))
 
 
 DETECTORS = []
@@ -184,6 +197,22 @@ def refused_sweep(v):
     refused = {e.path for e in v.events if e.refused}
     if not v.loads_assets and len(v.paths) >= 25 and len(refused) >= .4 * len(v.paths):
         return Evidence('refused_sweep', 'sweep', f'{len(refused)} of {len(v.paths)} paths refused')
+
+
+@detector
+def foreign_software(v):
+    """Asks for one thing after another of products that this site does not have."""
+    browsing = {e.agent for e in v.events if e.status < 400 and STATIC.search(e.path)}
+    recent = {}
+    for e in v.events:
+        name = product(e.path) if e.refused and e.agent not in browsing and not FETCHER.search(e.agent) and tidy(e.path) not in v.lures else None
+        if not name or name in v.installed:
+            continue
+        recent = {p: x for p, x in recent.items() if e.when - x[0] <= 600}
+        recent[tidy(e.path)] = (e.when, name)
+        found = sorted({n for _, n in recent.values()})
+        if len(recent) >= 5 or len(found) >= 3:
+            return Evidence('foreign_software', 'sweep', f'{len(recent)} paths of {", ".join(found)} within {e.when - min(t for t, _ in recent.values()):.0f} s, none exists here', notable=True)
 
 
 @detector

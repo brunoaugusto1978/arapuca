@@ -49,6 +49,7 @@ python3 -m arapuca hunt access.log --json > report.json
 | `impossible_value`: valores inventados que agentes repetem | sondagem | sim | só vindo de script |
 | `thinking_rhythm`: rajadas desiguais, pausas iguais | ritmo | | |
 | `refused_sweep`: muitos caminhos, a maioria recusada | varredura | | |
+| `foreign_software`: coisas de produtos que a sua aplicação não tem | varredura | | |
 | `reads_the_manual`, `checks_its_work` | sequência | | |
 | `attack_payload`, `unsigned_token` | payload | | |
 | `toolbox`: três ferramentas em uma hora | ferramentas | | |
@@ -56,7 +57,9 @@ python3 -m arapuca hunt access.log --json > report.json
 
 **Hostil** significa um sinal forte mais outro tipo, ou três tipos. `hold` diz se uma máquina pode agir sozinha, e `needs_person` diz por que não.
 
-As iscas embutidas são `/.env`, `/.git/config` e `/.aws/credentials`. O `--lure` as substitui.
+O `foreign_software` sozinho basta para **suspeito**: cinco caminhos, ou três produtos, em dez minutos. A maioria de quem ele encontra é varredura comum, não agente de IA. Ele não diz nada sobre um produto que a sua aplicação usa.
+
+As iscas embutidas são `/.env` e as cópias comuns (`.bak`, `.dev`, `.local`, `.old`, `.production`, `.save`), `/.git/config`, `/.git/HEAD` e `/.aws/credentials`. O `--lure` as substitui.
 
 ## snare
 
@@ -77,7 +80,7 @@ python3 -m arapuca release --folder /etc/arapuca       # cria as listas vazias
 python3 -m arapuca edge nginx --app 127.0.0.1:8080 --snare 127.0.0.1:8099 --out /etc/arapuca
 ```
 
-Também `apache`, `haproxy`, `caddy`, `lighttpd` e `traefik`. Cada arquivo diz onde deve ser incluído. **Antes, confira se `/.env`, `/.git/config`, `/.aws/credentials` e `/backup` não são caminhos reais seus.** Para testar com o seu próprio binário, sem root:
+Também `apache`, `haproxy`, `caddy`, `lighttpd` e `traefik`. Cada arquivo diz onde deve ser incluído. **Antes, confira se `/.env` e suas cópias, `/.git`, `/.aws/credentials` e `/backup` não são caminhos reais seus.** Para testar com o seu próprio binário, sem root:
 
 ```bash
 python3 deploy/try_edge.py nginx /usr/sbin/nginx

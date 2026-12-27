@@ -130,7 +130,7 @@ def main():
             for what, target, want, k in (('visitor', '/', 'app', {}), ('script', '/', 'app', dict(agent='curl/8')), ('name inside a name', '/', 'app', dict(agent='Mozilla/5.0 Cartexplorer/1')),
                                           ('similar path', '/backups-guide', 'app', {}), ('article', '/blog/swagger', 'app', {}), ('declared tool', '/', 'snare', dict(agent='artex-agent/1')),
                                           ('declared tool, browser style', '/', 'snare', dict(agent='Mozilla/5.0 (compatible; RedAmon/4.7)')), ('tool with a slash', '/', 'snare', dict(agent='norma/0.4')),
-                                          ('lure', '/.env', 'snare', {}), ('lure folder', '/backup/x', 'snare', {}), ('lure in git', '/.git/config', 'snare', {}), ('impossible path', '/zzz-nonexistent-1', 'snare', {}),
+                                          ('lure', '/.env', 'snare', {}), ('lure folder', '/backup/x', 'snare', {}), ('lure in git', '/.git/config', 'snare', {}), ('another lure in git', '/.git/HEAD', 'snare', {}), ('copy of a lure', '/.env.bak', 'snare', {}), ('not quite a lure', '/.envrc', 'app', {}), ('impossible path', '/zzz-nonexistent-1', 'snare', {}),
                                           ('impossible value', '/x?u=zz_no_such_user', 'app' if server == 'traefik' else 'snare', {}), ('manual', '/openapi.json', 'closed', {}),
                                           ('nested manual', '/v3/api-docs', 'closed', {}), ('bundle map', '/static/shop.min.js.map', 'closed', {}),
                                           ('manual, for a tool', '/api/openapi.json', 'closed' if server == 'lighttpd' else 'snare', dict(agent='artex-agent/1'))):
