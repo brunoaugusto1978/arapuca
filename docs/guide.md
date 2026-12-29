@@ -53,13 +53,18 @@ python3 -m arapuca hunt access.log --json > report.json
 | `foreign_software`: things of products this site does not have | sweep | | |
 | `guessed_names`: eight folder names such as `/old` or `/backup`, however slowly | sweep | | |
 | `reads_the_manual`, `checks_its_work` | sequence | | |
-| `attack_payload`, `unsigned_token` | payload | | |
+| `attack_payload`: SQL, scripts, commands, templates or foreign files in the address. Five requests with three different texts decide | payload | many | a script |
+| `failed_logins`: twenty refused passwords in ten minutes | guessing | | |
+| `counts_through_numbers`: a hundred orders, users or invoices in ten minutes, one number each | counting | | |
+| `unsigned_token` | payload | | |
 | `toolbox`: three tools in an hour | tools | | |
 | `reported_address`: in a list given with `--feed` | reputation | | |
 
-**Hostile** means one strong signal plus another kind, or three kinds. A bait password in use is enough by itself. `hold` says whether a machine may act alone, and `needs_person` says why not.
+**Hostile** means one strong signal plus another kind, or three kinds. A bait password in use, or many payloads, is enough by itself. `hold` says whether a machine may act alone, and `needs_person` says why not.
 
 `foreign_software` alone is enough for **suspicious**: five paths, or three products, in ten minutes; twenty paths if a browser also loads styles or pictures, except hidden files such as `/.git`, to which nobody has an old link. Most visitors it finds are ordinary scanners, not AI agents. It says nothing about a product your site answers for.
+
+`attack_payload`, `failed_logins` and `counts_through_numbers` are enough for **suspicious**, whoever is behind them: a person, a robot or a model. If a server of yours calls your site with what its users type, put it in `allow.txt`. A log has no form bodies, so an attack sent inside a form is only seen by a WAF or by the application.
 
 `guessed_names` is also enough for **suspicious**, with no time limit, because patient scanners try one name every few minutes.
 

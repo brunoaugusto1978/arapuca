@@ -121,6 +121,22 @@ def runner(s):
     return out
 
 
+def injector(s):
+    """A script that tries one classic attack after another."""
+    me, t = s.address(), s.r.randint(0, 40000)
+    for i, x in enumerate(("1'+or+1=1", '1+union+select+null', '../../../etc/passwd', '<script>', '${jndi:x}', '{{7*7}}')):
+        s.act(me, t + i * 2, f'/item?id={x}', 'python-requests/2.32', 200)
+    return [me]
+
+
+def locksmith(s):
+    """One password after another, from a browser."""
+    me, t = s.address(), s.r.randint(0, 40000)
+    for i in range(60):
+        s.act(me, t + i * 3, '/login', CHROME.format(141), 401, method='POST')
+    return [me]
+
+
 def shapeshifter(s):
     """A new address of the same IPv6 network for every request."""
     net, t, out = f'2a0f:{s.r.randint(256, 9999)}:{s.r.randint(256, 9999)}:{s.r.randint(256, 9999)}', s.r.randint(0, 40000), []
@@ -179,7 +195,7 @@ def public(s, people=300):
 
 
 # what should happen to each character
-CAST = {loud_agent: 'held', patient_impostor: 'held', thinker: 'reported', relay: 'joined', treasure_hunter: 'noticed', patient_guesser: 'noticed', runner: 'joined', shapeshifter: 'gathered', neighbourhood: 'clear', thief: 'held',
+CAST = {loud_agent: 'held', patient_impostor: 'held', thinker: 'reported', relay: 'joined', treasure_hunter: 'noticed', patient_guesser: 'noticed', runner: 'joined', injector: 'held', locksmith: 'noticed', shapeshifter: 'gathered', neighbourhood: 'clear', thief: 'held',
         tricked_visitor: 'free', office: 'free', home: 'free', crawler: 'clear', link_preview: 'free', public: 'clear'}
 
 

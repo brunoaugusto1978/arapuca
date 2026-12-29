@@ -25,7 +25,7 @@ A resposta óbvia é bloquear mais rápido. Só que um bloqueio rápido pode ser
 
 A maioria das ferramentas soma pontos. A Arapuca faz duas perguntas sobre cada evidência:
 
-1. **É um tipo diferente de evidência?** Dez payloads continuam sendo um tipo só. Um visitante só é hostil quando tipos independentes concordam.
+1. **É um tipo diferente de evidência?** Um visitante é hostil quando tipos independentes concordam, ou quando faz o que ninguém inocente faz, como enviar um ataque atrás do outro.
 2. **Outra pessoa poderia ter causado isso?** Qualquer página pode fazer o navegador do seu cliente pedir `/.env`. Por isso, pedir a isca nunca isola ninguém sozinho. É preciso algo que página nenhuma consegue forjar, como usar uma senha que só existe na isca.
 
 O raciocínio e os limites estão em [design](docs/design.md) (em inglês).
@@ -39,7 +39,7 @@ O raciocínio e os limites estão em [design](docs/design.md) (em inglês).
 | `hold`, `release`, `held` | Quarentena com prazo, lista de permitidos, diário e listas para nginx, Apache, HAProxy, Caddy, lighttpd, Traefik, nftables, Cloudflare e AWS WAF |
 | `snare` | Um site de empresa falso, diferente em cada instalação, que registra quem leu os segredos e quem os usou |
 | `edge` | Escreve a configuração do servidor web que manda os agentes para a isca |
-| `rehearse` | Dezesseis personagens inventados, do agente barulhento ao cliente enganado, e o destino que cada um merece |
+| `rehearse` | Dezoito personagens inventados, do agente barulhento ao cliente enganado, e o destino que cada um merece |
 | `inspect` | Procura vestígios em uma máquina ou imagem de disco |
 | `gateway` | Encontra agentes gastando o seu orçamento de modelos de linguagem |
 
@@ -56,7 +56,7 @@ O raciocínio e os limites estão em [design](docs/design.md) (em inglês).
 | Cada veredito | Em tráfego inventado, vinte dias diferentes |
 | A configuração gerada | Em nginx 1.31.9, Apache 2.4.72, HAProxy 3.5.0, Caddy 2.11.9, lighttpd 1.4.85 e Traefik 3.8.3 reais |
 | A lista do nftables | Carregada, substituída e liberada na versão 1.0.9 |
-| Os próprios testes | 90 defeitos foram plantados no código, um por vez: todos foram notados |
+| Os próprios testes | 105 defeitos foram plantados no código, um por vez: todos foram notados |
 | **Tráfego de uma invasão real** | **Não** |
 | **Os falsos positivos do seu site** | **Só você pode medir: `measure`** |
 | **As unidades systemd de `deploy/`** | **Só a sintaxe** |

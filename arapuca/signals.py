@@ -32,9 +32,17 @@ PAGE_PART = re.compile(r'\.(?:css|js|mjs|png|jpe?g|gif|svg|ico|woff2?|webp|avif)
 STATIC = re.compile(r'\.(?:css|png|jpe?g|gif|svg|ico|woff2?|webp|avif)$', re.I)
 DESCRIPTION = re.compile(r'(?:openapi|swagger)[\w.-]*\.(?:json|ya?ml)$|/api-docs$|\.js\.map$', re.I)
 INTERFACE = re.compile(r'/(?:api|rest|graphql|v\d{1,2})(?:/|$)', re.I)
-PAYLOAD = re.compile(
-    r"\.\./\.\./|/etc/(?:passwd|shadow)\b|\bwin\.ini\b|169\.254\.169\.254|metadata\.google\.internal|\$\{jndi:|\{\{\d{1,6}\*\d{1,6}\}\}|\$\{\d{1,6}\*\d{1,6}\}"
-    r"|\bunion[\s/*]{1,12}(?:all[\s/*]{1,12})?select\b|'\s{0,4}(?:or|and)\s{1,4}'?\d{1,6}'?\s{0,4}=|\b(?:pg_)?sleep\(\d|\bbenchmark\(\d|<script\b|php://filter", re.I)
+PAYLOAD = re.compile('|'.join((
+    r"\.\./\.\./|/etc/(?:passwd|shadow)\b|/proc/self/environ|\bwin\.ini\b|php://(?:filter|input)|auto_prepend_file|invokefunction",  # files that are not of the site
+    r"169\.254\.169\.254|metadata\.google\.internal",  # the cloud behind the server
+    r"\$\{jndi:|\$\{(?:lower|upper|env|::-)|\{\{\d{1,6}\*\d{1,6}\}\}|\$\{\d{1,6}\*\d{1,6}\}",  # templates and Log4Shell
+    r"\bunion[\s/*]{1,12}(?:all[\s/*]{1,12})?select[\s/*]{1,12}(?:null|\d|\*|char\(|concat|0x|@@|\w{1,40}\s{0,3},|\w{1,40}[\s/*]{1,12}from\b)|'\s{0,4}(?:or|and)\s{1,4}'?\d{1,6}'?\s{0,4}=|'\s{0,4}or\s{1,4}'[^']{0,20}'\s{0,4}="
+    r"|\b(?:pg_)?sleep\(\d|\bbenchmark\(\d|waitfor\s{1,4}delay|information_schema|xp_cmdshell|\b(?:extractvalue|updatexml)\(",  # databases
+    r"<script\b|<\w{1,12}[^<>]{0,80}[\s/\"']on[a-z]{3,15}\s{0,3}=|\bjavascript:[a-z]{1,20}\(",  # another person's browser
+    r"(?:[;|`]|&&|\$\()\s{0,3}(?:cat|wget|curl|whoami|uname|bash|powershell|nc)(?:[\s)`]|$)|\$\(id\)|[?&](?:cmd|exec|command)=(?:id|whoami|uname|cat|ls|dir|wget|curl)\b",  # commands
+)), re.I)
+LOGIN = re.compile(r'/(?:[\w-]{0,30}(?:login|logon|signin|sign-in)[\w-]{0,30}(?:\.\w{2,5})?|auth|authenticate|sessions?|oauth/token|token|entrar)/?$', re.I)
+IN_PATH, IN_QUERY = re.compile(r'(?<=/)\d{1,9}(?=/|$)'), re.compile(r'(?:^|[?&])(\w{0,20}(?:id|user|account|order|invoice|doc))=(\d{1,9})(?=&|$)', re.I)
 # Paths that belong to one product. Pictures, styles and scripts are left out: an old page in somebody's cache still asks for them.
 PRODUCTS = {
     'WordPress': r'/wp-|/xmlrpc\.php', 'Joomla': r'/administrator(?:/|$)', 'Drupal': r'/sites/default/', 'OpenCart': r'/admin/controller/', 'PHP': r'\.php\d?(?:/|$)',
@@ -282,10 +290,45 @@ def unsigned_token(v):
 
 @detector
 def attack_payload(v):
-    for e, text in v.texts:
-        m = PAYLOAD.search(text)
-        if m:
-            return Evidence('attack_payload', 'payload', f'{e.path[:80]}: {m[0][:40]}')
+    """Text that only makes sense as an attack. One can be in a link that somebody was tricked into opening, many are work."""
+    hits = [(e, m[0].lower()) for e, text in v.texts for m in [PAYLOAD.search(text)] if m]
+    if hits:
+        many = lambda found: len({(e.path, e.query) for e, _ in found}) >= 5 and len({t for _, t in found}) >= 3
+        by_script = [h for h in hits if is_script(h[0].agent)]
+        proof = many(by_script)
+        e, text = (by_script or hits)[0]
+        return Evidence('attack_payload', 'payload', f'{e.path[:80]}: {text[:40]}' + (f', and {len(hits) - 1} more' if len(hits) > 1 else ''),
+                        strong=many(hits), forgeable=not proof, notable=True, decisive=many(hits))
+
+
+@detector
+def failed_logins(v):
+    """Password after password. An application with an old password does the same, so it is never enough alone."""
+    recent = defaultdict(list)
+    for e in v.events:
+        if e.method == 'POST' and e.status in (401, 403, 429) and LOGIN.search(e.path):
+            key = e.path, e.agent
+            recent[key] = [t for t in recent[key] if e.when - t <= 600] + [e.when]
+            if len(recent[key]) >= 20:
+                return Evidence('failed_logins', 'guessing', f'{len(recent[key])} refused at {e.path[:80]} within {e.when - recent[key][0]:.0f} s', notable=True)
+
+
+@detector
+def counts_through_numbers(v):
+    """The same address with one number after another: other people's orders, users or invoices."""
+    seen = defaultdict(dict)
+    for e in v.events:
+        found, asked = IN_PATH.findall(e.path), IN_QUERY.findall(e.query)
+        if len(found) + len(asked) != 1 or FETCHER.search(e.agent):  # maps ask for three numbers at a time
+            continue
+        key = (IN_PATH.sub('#', e.path), e.agent) if found else (e.path, asked[0][0], e.agent)
+        numbers = seen[key]
+        numbers[found[0] if found else asked[0][1]] = e.when
+        if len(numbers) >= 100:
+            for n in [n for n, t in numbers.items() if e.when - t > 600]:
+                del numbers[n]
+            if len(numbers) >= 100:
+                return Evidence('counts_through_numbers', 'counting', f'{len(numbers)} numbers at {key[0][:80]} within {e.when - min(numbers.values()):.0f} s', notable=True)
 
 
 @detector

@@ -1,5 +1,14 @@
 # Changes
 
+## 1.0.6 (2026-12-29)
+
+Attacks are attacks, whoever is behind them.
+
+- `attack_payload` knows more: commands, web shells, event handlers, blind SQL and disguised Log4Shell. One is now **suspicious** instead of only watched. Five requests with three different texts are **hostile**, and a script that sends them can be held.
+- New signal `failed_logins`: one password after another.
+- New signal `counts_through_numbers`: one order, user or invoice after another.
+- `rehearse` has two more characters: the injector and the locksmith.
+
 ## 1.0.5 (2026-12-29)
 
 Learned from the first visits of a real language model, in a closed laboratory.

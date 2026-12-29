@@ -53,13 +53,18 @@ python3 -m arapuca hunt access.log --json > report.json
 | `foreign_software`: coisas de produtos que a sua aplicação não tem | varredura | | |
 | `guessed_names`: oito nomes de pasta, como `/old` ou `/backup`, mesmo bem devagar | varredura | | |
 | `reads_the_manual`, `checks_its_work` | sequência | | |
-| `attack_payload`, `unsigned_token` | payload | | |
+| `attack_payload`: SQL, scripts, comandos, modelos ou arquivos alheios no endereço. Cinco pedidos com três textos diferentes decidem | payload | muitos | um script |
+| `failed_logins`: vinte senhas recusadas em dez minutos | adivinhação | | |
+| `counts_through_numbers`: cem pedidos, usuários ou faturas em dez minutos, um número de cada vez | contagem | | |
+| `unsigned_token` | payload | | |
 | `toolbox`: três ferramentas em uma hora | ferramentas | | |
 | `reported_address`: está em uma lista passada no `--feed` | reputação | | |
 
-**Hostil** significa um sinal forte mais outro tipo, ou três tipos. Uma senha da isca em uso basta sozinha. `hold` diz se uma máquina pode agir sozinha, e `needs_person` diz por que não.
+**Hostil** significa um sinal forte mais outro tipo, ou três tipos. Uma senha da isca em uso, ou muitos payloads, bastam sozinhos. `hold` diz se uma máquina pode agir sozinha, e `needs_person` diz por que não.
 
 O `foreign_software` sozinho basta para **suspeito**: cinco caminhos, ou três produtos, em dez minutos; vinte caminhos se um navegador também carrega estilos ou imagens, exceto arquivos ocultos como `/.git`, para os quais ninguém tem um link antigo. A maioria de quem ele encontra é varredura comum, não agente de IA. Ele não diz nada sobre um produto que a sua aplicação usa.
+
+`attack_payload`, `failed_logins` e `counts_through_numbers` bastam para **suspeito**, seja quem for: pessoa, robô ou modelo. Se um servidor seu chama a sua aplicação com o que os usuários digitam, ponha-o no `allow.txt`. O registro não guarda o corpo dos formulários, então um ataque enviado dentro de um formulário só é visto por um WAF ou pela aplicação.
 
 O `guessed_names` também basta para **suspeito**, sem limite de tempo, porque quem é paciente tenta um nome a cada poucos minutos.
 

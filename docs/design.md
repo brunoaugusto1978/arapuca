@@ -10,7 +10,7 @@ Services that open links other people post, such as chat previews and search eng
 
 ## Kinds, not points
 
-Points reward repetition. Arapuca counts independent kinds of evidence, listed in the [guide](guide.md#hunt). One exception: a password that exists only in the snare. Nobody uses it by accident, so it decides alone. A page can submit the login form for its visitor, so a form sent from another site, or of unknown origin by a browser, is only suspicious. Reputation is a kind, but a weak one: addresses change hands.
+Points reward repetition. Arapuca counts independent kinds of evidence, listed in the [guide](guide.md#hunt). Two exceptions decide alone, because nobody innocent does them: five requests with three different attacks, and using a password that exists only in the snare. A page can submit the login form for its visitor, so a form sent from another site, or of unknown origin by a browser, is only suspicious. Reputation is a kind, but a weak one: addresses change hands.
 
 ## Knowing what it cannot see
 
@@ -51,6 +51,8 @@ Everything matched against a visitor's text has a bounded cost, and a test feeds
 - `foreign_software` misses a scanner that asks for one or two things, one that calls itself a search engine, one that loads a picture or a style and asks for fewer than twenty, and every product that the site has. A site that answers 200 to everything silences it.
 - An attacker who waits more than ten seconds between addresses, or changes browser names with them, is not joined.
 - An attacker with many IPv6 networks, or a provider that gives more than a /64, still looks like many visitors.
+- Arapuca is not a WAF. It reads what already happened, so the first requests of any attack arrive. Fix the flaw, and keep a WAF in front.
+- Attacks inside form bodies, slow password guessing, guessing spread over many addresses and logins that answer 200 to a wrong password are not noticed.
 - `guessed_names` knows common folder names only.
 - A mail scanner posing as Chrome may look like `borrowed_browser`: allow yours.
 - `declared_tool` and `impossible_value` stop working when somebody edits a line.

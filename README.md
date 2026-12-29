@@ -25,7 +25,7 @@ The obvious answer is to block faster. But a fast blocker can be aimed: whoever 
 
 Most tools add up points. Arapuca asks two questions about each piece of evidence:
 
-1. **Is it a different kind of evidence?** Ten payloads are still one kind. A visitor is hostile only when independent kinds agree.
+1. **Is it a different kind of evidence?** A visitor is hostile when independent kinds agree, or when it does what nobody innocent does, such as sending one attack after another.
 2. **Could a third party have caused it?** Any web page can make your customer's browser request `/.env`. So asking for bait never puts anybody in quarantine by itself. It takes something no page can fake, such as using a password that exists only in the bait.
 
 The reasoning, and what it cannot do, is in [design](docs/design.md).
@@ -39,7 +39,7 @@ The reasoning, and what it cannot do, is in [design](docs/design.md).
 | `hold`, `release`, `held` | Quarantine with a time limit, an allowlist, a journal, and lists for nginx, Apache, HAProxy, Caddy, lighttpd, Traefik, nftables, Cloudflare and AWS WAF |
 | `snare` | A fake company site, different in every installation, that records who reads its secrets and who uses them |
 | `edge` | Writes the web server configuration that sends agents to the snare |
-| `rehearse` | Sixteen invented characters, from a loud agent to a tricked customer, and the fate each one deserves |
+| `rehearse` | Eighteen invented characters, from a loud agent to a tricked customer, and the fate each one deserves |
 | `inspect` | Looks for traces on a machine or a disk image |
 | `gateway` | Finds agents spending your language model budget |
 
@@ -57,7 +57,7 @@ The reasoning, and what it cannot do, is in [design](docs/design.md).
 | Every verdict | On invented traffic, twenty different days |
 | The generated configuration | On real nginx 1.31.9, Apache 2.4.72, HAProxy 3.5.0, Caddy 2.11.9, lighttpd 1.4.85 and Traefik 3.8.3 |
 | The nftables list | Loaded, replaced and released on 1.0.9 |
-| The tests themselves | 90 faults were planted in the code, one at a time: all were noticed |
+| The tests themselves | 105 faults were planted in the code, one at a time: all were noticed |
 | **Traffic from a real intrusion** | **No** |
 | **The false positives of your site** | **Only you can: `measure`** |
 | **The systemd units in `deploy/`** | **Syntax only** |

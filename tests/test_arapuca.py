@@ -237,6 +237,47 @@ class Detecting(unittest.TestCase):
         self.assertIn('[HOSTILE] network 2a00:1:2:3::/64  10 addresses', out)
         self.assertIn('needs a person', out)
 
+    def test_classic_attacks_are_noticed(self):
+        for t in ("/p?id=1'+or+'1'='1", "/p?id=1;SELECT+pg_sleep(5)", "/p?id=1'+UNION+SELECT+user,password+FROM+users--", '/s?q=%3Cimg+src=x+onerror=alert(1)%3E', '/s?u=javascript:alert(1)',
+                  '/x?h=1;cat+/etc/hosts', '/x?h=$(id)', '/a.php?cmd=whoami', '/x?q=${${lower:j}ndi:x}', '/x?q=1%26%26+curl+http://a.test'):
+            self.assertEqual(finding(row(t))['verdict'], 'suspicious', t)
+        for t in ('/s?q=credit+union+select+account', '/s?q=cat+food;+dog', '/s?q=select+a+union', '/s?q=one+and+only', '/s?q=a+%3C+b+on+monday+=+c', '/s?q=curl+hair', "/s?q=rock+'n'+roll", '/s?cmd=save', '/s?next=/login%26user=1',
+                  "/s?q=it's+or+isn't", '/s?q=update+from+information', '/s?exec=1&id=2', '/s?q=sleep+(8+hours)', '/s?q=learn+javascript:+basics'):
+            self.assertNotIn('attack_payload', signals(row(t)), t)
+
+    def test_many_payloads_are_work(self):
+        work = ("/p?id=1'+or+1=1", '/p?id=1+union+select+null', '/p?f=../../../etc/passwd', '/p?q=<script>', '/p?q=${jndi:x}')
+        script = finding(*(row(t, t=i, agent='python-requests/2') for i, t in enumerate(work)))
+        self.assertEqual((script['verdict'], script['hold']), ('hostile', True))
+        browser = finding(*(row(t, t=i) for i, t in enumerate(work)))
+        self.assertEqual((browser['verdict'], browser['hold']), ('hostile', False))  # a page can make its visitor ask for all of them
+        self.assertEqual(finding(*(row(t, t=i) for i, t in enumerate(work[:4])))['verdict'], 'suspicious')
+        self.assertEqual(finding(*(row(f'/p?q=<script>{i}', t=i) for i in range(9)))['verdict'], 'suspicious')  # one text, perhaps one editor
+        mixed = [row('/p?q=<script>', agent='curl/8'), *(row(t, t=i) for i, t in enumerate(work))]
+        self.assertFalse(finding(*mixed)['hold'])  # the script sent one, the browser sent the rest
+
+    def test_password_after_password(self):
+        def go(n=20, gap=5, status=401, path='/login', agent=lambda i: CHROME, method='POST'):
+            return finding(*(row(path, t=i * gap, status=status, method=method, agent=agent(i)) for i in range(n)))
+        for path in ('/login', '/wp-login.php', '/api/v1/auth', '/user/sign-in', '/oauth/token'):
+            f = go(path=path)
+            self.assertIn('failed_logins', [e['signal'] for e in f['evidence']], path)
+            self.assertEqual((f['verdict'], f['hold']), ('suspicious', False))
+        for other in (dict(n=19), dict(gap=60), dict(status=200), dict(path='/api/v1/orders'), dict(path='/blog/login-tips/x'), dict(method='GET'), dict(agent=lambda i: f'Mozilla/5.0 (colleague {i % 4})')):
+            self.assertNotIn('failed_logins', [e['signal'] for e in go(**other).get('evidence', [])], other)
+
+    def test_one_number_after_another(self):
+        def go(target, n=100, gap=1, **k):
+            return signals(*(row(target.format(i), t=i * gap, **k) for i in range(n)))
+        for t in ('/api/orders/{}', '/invoice/{}/pdf', '/view?user_id={}', '/view?a=b&account={}'):
+            self.assertIn('counts_through_numbers', go(t), t)
+        self.assertEqual(finding(*(row(f'/api/orders/{i}', t=i) for i in range(150)))['verdict'], 'suspicious')
+        for t in ('/poll?t={}', '/list?page={}', '/tiles/9/7/{}', '/tiles/{}/9/7', '/img/{}.png', '/api/orders/7?n={}', '/video/part-{}.ts'):
+            self.assertNotIn('counts_through_numbers', go(t), t)
+        self.assertNotIn('counts_through_numbers', go('/api/orders/{}', n=99))
+        self.assertNotIn('counts_through_numbers', go('/api/orders/{}', n=300, gap=7))
+        self.assertNotIn('counts_through_numbers', go('/api/orders/{}', agent='Mozilla/5.0 (compatible; Googlebot/2.1)'))
+
     def test_a_patient_guesser(self):
         names = ('wp', 'WP', 'old', 'backup', 'new', 'test', '2024', 'wordpress', 'site')
         slow = [row(f'/{n}', t=i * 1800, status=404) for i, n in enumerate(names)]
