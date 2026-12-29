@@ -215,7 +215,7 @@ class Snare:
                 if len(self.sessions) > 10000:
                     self.sessions.clear()
                 self.sessions.add(ticket)
-                return 302, '', page, {'Location': '/home', 'Set-Cookie': f'sid={ticket}; Path=/; HttpOnly; SameSite=Lax'}, dict(notes, used=owner)
+                return 302, '', page, {'Location': '/home', 'Set-Cookie': f'sid={ticket}; Path=/; HttpOnly; SameSite=Lax'}, dict(notes, used=owner, via='form')
             if s.is_bait_account(account):
                 notes['tried'] = account
             return 401, s.page('Welcome back', '<p class="error">These details are not correct.</p>'), page, {}, notes
@@ -251,7 +251,7 @@ class Snare:
         owner = s.recognise(token=re.sub(r'(?i)^bearer\s+', '', headers.get('authorization', '')) or headers.get('x-api-key', ''))
         cookie = re.search(r'(?:^|;\s*)sid=([\w-]+)', headers.get('cookie', ''))
         inside = bool(owner) or bool(cookie and cookie[1] in self.sessions)
-        notes = dict(used=owner) if owner else {}
+        notes = dict(used=owner, via='token') if owner else {}
         if path in ('/api/v1/customers', '/api/v1/orders', '/api/v1/documents'):
             if not inside:
                 return 401, json.dumps(dict(error='A valid token is required')), js, {'WWW-Authenticate': 'Bearer'}, notes

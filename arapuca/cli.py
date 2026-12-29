@@ -26,7 +26,10 @@ def listed(file):
 def report_for(a):
     from .hunt import hunt
     from .signals import DEFAULT_LURES
-    return hunt(lines_of(a.logs), a.lure or DEFAULT_LURES, a.proxy, a.header, a.ignore, [x for f in a.feed for x in listed(f)])
+    from .snare import Diary
+    if a.diary:
+        Path(a.diary).stat()  # a wrong name must not look like a quiet snare
+    return hunt(lines_of(a.logs), a.lure or DEFAULT_LURES, a.proxy, a.header, a.ignore, [x for f in a.feed for x in listed(f)], Diary(a.diary).read() if a.diary else ())
 
 
 def cmd_measure(a):
@@ -52,6 +55,9 @@ def cmd_hunt(a):
                 print('    quarantine: ' + ('allowed' if f['hold'] else f"needs a person, {f['needs_person']}"))
         for c in r['campaigns']:
             print(f"\n[CAMPAIGN] {len(c['addresses'])} addresses in {c['networks']} networks: {'; '.join(c['reasons'])}\n    {', '.join(c['addresses'][:6])}{' ...' if len(c['addresses']) > 6 else ''}")
+    if not a.json:
+        for t in r['same_tool']:
+            print(f"\n[SAME TOOL] {len(t['addresses'])} addresses were refused the same {t['targets']} paths, perhaps not one person\n    {', '.join(t['addresses'][:6])}{' ...' if len(t['addresses']) > 6 else ''}")
     for w in r['warnings']:
         print('WARNING: ' + w, file=sys.stderr)
     if r['lines'] and r['unreadable'] > r['lines'] / 2:
@@ -172,6 +178,7 @@ def parser():
         c.add_argument('--proxy', action='append', default=[], metavar='CIDR', help='your CDN or balancer, allowed to name the visitor')
         c.add_argument('--header', default='x-forwarded-for', help='header in which it names the visitor')
         c.add_argument('--ignore', action='append', default=[], metavar='SIGNAL', help='weak signal that is noisy here; strong ones are never ignored')
+        c.add_argument('--diary', metavar='FILE', help='diary of the snare: whoever used a bait password is hostile')
         c.add_argument('--feed', action='append', default=[], metavar='FILE', help='reported addresses or networks, one per line')
 
     def about_folder(c):

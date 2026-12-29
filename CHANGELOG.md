@@ -1,5 +1,16 @@
 # Changes
 
+## 1.0.3 (2026-12-29)
+
+Learned from three days in the log of a real static site, and from using our own bait.
+
+- `hunt --diary` reads the diary of the snare. New signal `bait_used`: a password or token that exists only in the bait is enough for quarantine. A form that another page could have submitted is not.
+- New signal `guessed_names`: folder names tried one after another, even over many hours. Suspicious, never hostile by itself.
+- `[CAMPAIGN]` also joins an address that stops and the one that goes on at once with the rest of the list.
+- `[SAME TOOL]` shows suspects that were refused exactly the same paths. Neither group holds anybody.
+- The diary records `via`: whether the bait was used in the form or as a token.
+- `rehearse` has three more characters: the patient guesser, the runner and the thief.
+
 ## 1.0.2 (2026-12-27)
 
 Learned from about eighteen hours in the log of a real static site.

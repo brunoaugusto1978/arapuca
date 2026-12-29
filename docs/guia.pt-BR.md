@@ -46,18 +46,27 @@ python3 -m arapuca hunt access.log --json > report.json
 | `borrowed_browser`: navegador sem os cabeçalhos dele | identidade | | sim |
 | `one_handshake_many_names`: uma impressão TLS, três programas | identidade | | sim |
 | `lure_touched`: pediu a isca | isca | sim | só vindo de script |
+| `bait_used`: usou uma senha ou um token da isca. Precisa do `--diary` | isca usada | **decide sozinho** | um token, um script ou o formulário da própria isca |
 | `impossible_value`: valores inventados que agentes repetem | sondagem | sim | só vindo de script |
 | `thinking_rhythm`: rajadas desiguais, pausas iguais | ritmo | | |
 | `refused_sweep`: muitos caminhos, a maioria recusada | varredura | | |
 | `foreign_software`: coisas de produtos que a sua aplicação não tem | varredura | | |
+| `guessed_names`: oito nomes de pasta, como `/old` ou `/backup`, mesmo bem devagar | varredura | | |
 | `reads_the_manual`, `checks_its_work` | sequência | | |
 | `attack_payload`, `unsigned_token` | payload | | |
 | `toolbox`: três ferramentas em uma hora | ferramentas | | |
 | `reported_address`: está em uma lista passada no `--feed` | reputação | | |
 
-**Hostil** significa um sinal forte mais outro tipo, ou três tipos. `hold` diz se uma máquina pode agir sozinha, e `needs_person` diz por que não.
+**Hostil** significa um sinal forte mais outro tipo, ou três tipos. Uma senha da isca em uso basta sozinha. `hold` diz se uma máquina pode agir sozinha, e `needs_person` diz por que não.
 
 O `foreign_software` sozinho basta para **suspeito**: cinco caminhos, ou três produtos, em dez minutos. A maioria de quem ele encontra é varredura comum, não agente de IA. Ele não diz nada sobre um produto que a sua aplicação usa.
+
+O `guessed_names` também basta para **suspeito**, sem limite de tempo, porque quem é paciente tenta um nome a cada poucos minutos.
+
+O `hunt` também mostra endereços relacionados. Nenhum dos dois grupos isola ninguém:
+
+- `[CAMPAIGN]`: provavelmente um só atacante. A mesma sessão em muitas redes, uma impressão TLS que divide uma lista de alvos, ou um endereço que para enquanto outro continua na hora, com os mesmos nomes de navegador e alvos novos.
+- `[SAME TOOL]`: suspeitos que receberam recusa exatamente nos mesmos caminhos. Usam o mesmo programa, talvez sem se conhecer.
 
 As iscas embutidas são `/.env` e as cópias comuns (`.bak`, `.dev`, `.local`, `.old`, `.production`, `.save`), `/.git/config`, `/.git/HEAD` e `/.aws/credentials`. O `--lure` as substitui.
 
@@ -68,6 +77,12 @@ python3 -m arapuca snare --proxy 127.0.0.1/32          # atrás do seu servidor 
 python3 -m arapuca snare --trace <conta>               # quem recebeu, quem usou
 python3 -m arapuca snare --sigma > bait.yml            # regra para o seu SIEM
 ```
+
+```bash
+python3 -m arapuca hunt access.log --diary snare.jsonl --json > report.json
+```
+
+Com `--diary`, quem usou uma senha ou um token da isca é hostil e pode ser isolado, a não ser que outras pessoas dividam o endereço. Ponha no `allow.txt` quem testa a isca para você.
 
 Rode em uma máquina sem rota para a produção. A primeira execução cria o `snare.key`, e o site inteiro deriva dele: mantenha em segredo e com cópia. Os segredos mudam toda semana e são reconhecidos por doze semanas.
 

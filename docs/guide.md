@@ -46,18 +46,27 @@ python3 -m arapuca hunt access.log --json > report.json
 | `borrowed_browser`: a browser without its headers | identity | | yes |
 | `one_handshake_many_names`: one TLS fingerprint, three programs | identity | | yes |
 | `lure_touched`: asked for bait | lure | yes | only from a script |
+| `bait_used`: used a password or token from the snare. Needs `--diary` | bait | **decides alone** | a token, a script, or the snare's own form |
 | `impossible_value`: made-up values agents repeat | probe | yes | only from a script |
 | `thinking_rhythm`: uneven bursts, even pauses | tempo | | |
 | `refused_sweep`: many paths, mostly refused | sweep | | |
 | `foreign_software`: things of products this site does not have | sweep | | |
+| `guessed_names`: eight folder names such as `/old` or `/backup`, however slowly | sweep | | |
 | `reads_the_manual`, `checks_its_work` | sequence | | |
 | `attack_payload`, `unsigned_token` | payload | | |
 | `toolbox`: three tools in an hour | tools | | |
 | `reported_address`: in a list given with `--feed` | reputation | | |
 
-**Hostile** means one strong signal plus another kind, or three kinds. `hold` says whether a machine may act alone, and `needs_person` says why not.
+**Hostile** means one strong signal plus another kind, or three kinds. A bait password in use is enough by itself. `hold` says whether a machine may act alone, and `needs_person` says why not.
 
 `foreign_software` alone is enough for **suspicious**: five paths, or three products, in ten minutes. Most visitors it finds are ordinary scanners, not AI agents. It says nothing about a product your site answers for.
+
+`guessed_names` is also enough for **suspicious**, with no time limit, because patient scanners try one name every few minutes.
+
+`hunt` also shows addresses that belong together. Neither group puts anybody in quarantine:
+
+- `[CAMPAIGN]`: probably one attacker. The same session on many networks, one TLS handshake that splits a target list, or one address that stops while another goes on at once with the same browser names and new targets.
+- `[SAME TOOL]`: suspects that were refused exactly the same paths. They run the same program, perhaps without knowing each other.
 
 Built-in lures are `/.env` and its usual copies (`.bak`, `.dev`, `.local`, `.old`, `.production`, `.save`), `/.git/config`, `/.git/HEAD` and `/.aws/credentials`. `--lure` replaces them.
 
@@ -68,6 +77,12 @@ python3 -m arapuca snare --proxy 127.0.0.1/32          # behind your web server
 python3 -m arapuca snare --trace <account>             # who was given it, who used it
 python3 -m arapuca snare --sigma > bait.yml            # rule for your SIEM
 ```
+
+```bash
+python3 -m arapuca hunt access.log --diary snare.jsonl --json > report.json
+```
+
+With `--diary`, whoever used a bait password or token is hostile and may be held, unless other people share the address. Put in `allow.txt` whoever tests the bait for you.
 
 Run it on a machine with no route to production. The first start creates `snare.key`, and the whole site is derived from it: keep it private and keep it safe. Secrets change weekly and are recognised for twelve weeks.
 

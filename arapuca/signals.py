@@ -42,6 +42,9 @@ PRODUCTS = {
     'hidden files': r'/\.(?!well-known(?:/|$))[a-z]', 'forgotten copies': r'\.(?:sql|bak|old|save|swp)$'}
 ANY_PRODUCT = re.compile('|'.join(PRODUCTS.values()), re.I)
 PRODUCTS = {k: re.compile(v, re.I) for k, v in PRODUCTS.items()}
+# Folder names people guess when they look for something left behind
+GUESS = re.compile(r'/(?:(?:wp|site|web|www|blog|shop)?[-_]?(?:old|new|bak|backup|bkp|bk|bac|bc|copy|test|demo|dev|staging|tmp|temp)[-_]?(?:wp|site|web|www)?'
+                   r'|wp|wordpress|www|web|site|sitio|sito|cms|joomla|drupal|blog|shop|store|main|v?20[0-3]\d)/?$')
 TOKEN = re.compile(r'\b(eyJ[\w-]{5,600})\.[\w-]*\.?')
 VERSION = re.compile(r'(Chrome|Firefox)/(\d{1,4})')
 SOFTWARE = {'curl': r'^curl/', 'wget': r'^wget/', 'python': r'python-requests|python-urllib|python-httpx|aiohttp', 'go': r'^go-http-client', 'ffuf': r'fuzz faster',
@@ -57,14 +60,16 @@ class Evidence:
     strong: bool = False
     forgeable: bool = True
     notable: bool = False  # worth showing by itself, but no reason to call anybody hostile
+    decisive: bool = False  # enough by itself: nobody innocent does this
 
 
 class Visitor:
     """Everything one address did, in order, with the views the detectors share."""
 
-    def __init__(self, client, events, lures=(), origin_is_reliable=False, reported=(), installed=()):
+    def __init__(self, client, events, lures=(), origin_is_reliable=False, reported=(), installed=(), uses=()):
         self.client, self.events = client, sorted(events, key=lambda e: e.when)
         self.lures, self.origin_is_reliable, self.reported, self.installed = lures, origin_is_reliable, reported, installed
+        self.uses = [u for u in uses if self.events[-1].when - u['when'] <= 86400]  # an address may belong to somebody else by now
         self.agents = {e.agent for e in self.events}
         self.paths = {e.path for e in self.events}
         self.loads_assets = any(STATIC.search(p) for p in self.paths)
@@ -141,6 +146,15 @@ def lure_touched(v):
 
 
 @detector
+def bait_used(v):
+    """Used a password or token that exists only in the snare. A page can submit the login form for its visitor, but it cannot
+    send a token, nor post from the snare's own page."""
+    if v.uses:
+        proof = next((u for u in v.uses if u.get('via') == 'token' or u.get('sec_fetch_site') == 'same-origin' or is_script(str(u.get('agent', '')))), None)
+        return Evidence('bait_used', 'bait', f'{(proof or v.uses[0])["used"]}'[:120], strong=True, forgeable=proof is None, decisive=proof is not None)
+
+
+@detector
 def impossible_value(v):
     hits = [(e, m[0]) for e, text in v.texts for m in [IMPOSSIBLE.search(text)] if m]
     if hits:
@@ -213,6 +227,17 @@ def foreign_software(v):
         found = sorted({n for _, n in recent.values()})
         if len(recent) >= 5 or len(found) >= 3:
             return Evidence('foreign_software', 'sweep', f'{len(recent)} paths of {", ".join(found)} within {e.when - min(t for t, _ in recent.values()):.0f} s, none exists here', notable=True)
+
+
+@detector
+def guessed_names(v):
+    """Tries one folder name after another, however slowly."""
+    tried = defaultdict(set)
+    for e in v.events:
+        if e.refused and not FETCHER.search(e.agent) and GUESS.search(tidy(e.path)):
+            tried[e.agent].add(tidy(e.path).strip('/'))
+            if len(tried[e.agent]) >= 8:
+                return Evidence('guessed_names', 'sweep', f'{", ".join(sorted(tried[e.agent]))[:100]}: none exists here', notable=True)
 
 
 @detector

@@ -187,6 +187,37 @@ class Detecting(unittest.TestCase):
         phone = [row(client=f'8.{i % 2}.8.8', t=i, session='abcdefgh') for i in range(20)]
         self.assertEqual(hunt(phone)['campaigns'], [])
 
+    def test_a_patient_guesser(self):
+        names = ('wp', 'WP', 'old', 'backup', 'new', 'test', '2024', 'wordpress', 'site')
+        slow = [row(f'/{n}', t=i * 1800, status=404) for i, n in enumerate(names)]
+        f = finding(*slow)
+        self.assertEqual(([e['signal'] for e in f['evidence']], f['verdict'], f['hold']), (['guessed_names'], 'suspicious', False))
+        self.assertEqual(finding(*slow[:-1])['verdict'], 'clear')  # WP and wp are one name
+        self.assertEqual(signals(*(row(f'/{n}', t=i, status=200) for i, n in enumerate(names))), set())
+        self.assertEqual(signals(*(row(f'/{n}', t=i, status=404, agent=f'Mozilla/5.0 (person {i % 3})') for i, n in enumerate(names))), set())
+        self.assertEqual(signals(*(row(f'/{n}', t=i, status=404, agent='Mozilla/5.0 (compatible; Googlebot/2.1)') for i, n in enumerate(names))), set())
+        self.assertEqual(signals(*(row(f'/blog/{n}-{i}', t=i, status=404) for i, n in enumerate(names))), set())
+
+    def relay(self, start=6.0, first='/a{}', then='/b{}', agent=CHROME, status=404, n=30):
+        rows = [row(first.format(i), client='1.2.3.4', t=i * .2, status=404) for i in range(30)]
+        return hunt(rows + [row(then.format(i), client='8.8.4.4', t=start + i * .2, status=status, agent=agent) for i in range(n)])
+
+    def test_an_attacker_who_changes_address(self):
+        r = self.relay()
+        self.assertEqual([c['addresses'] for c in r['campaigns']], [['1.2.3.4', '8.8.4.4']])
+        self.assertFalse(any(f['hold'] for f in r['findings']))  # joined for a person to see: company is not evidence
+        for other in (dict(start=60.0), dict(start=1.0), dict(then='/a{}'), dict(agent='Mozilla/5.0 (another)'), dict(status=200), dict(n=15)):
+            self.assertEqual(self.relay(**other)['campaigns'], [], other)
+
+    def test_the_same_tool_is_not_the_same_person(self):
+        paths = ('/wp-login.php', '/xmlrpc.php', '/a.php', '/b.php', '/c.php')
+        two = [row(p, client=c, t=i + 9000 * j, status=404) for j, c in enumerate(('1.2.3.4', '8.8.4.4')) for i, p in enumerate(paths)]
+        r = hunt(two)
+        self.assertEqual(([t['addresses'] for t in r['same_tool']], r['campaigns']), ([['1.2.3.4', '8.8.4.4']], []))
+        self.assertEqual(hunt(two + [row('/d.php', client='8.8.4.4', t=9009, status=404)])['same_tool'], [])
+        broken = [row(f'/gone/{i}', client=c, t=i, status=404) for c in ('1.2.3.4', '8.8.4.4') for i in range(30)]
+        self.assertEqual(hunt(broken)['same_tool'], [])  # a broken page is refused to everybody
+
     def test_a_feed_never_decides(self):
         self.assertIn('reported_address', signals(row(), reported=['8.8.0.0/16', 'not an address']))
         self.assertEqual(signals(row(), reported=['9.9.0.0/16']), set())
@@ -231,6 +262,23 @@ class Judging(unittest.TestCase):
             row('/openapi.json', t=40, agent='python-requests/2')] + [row(f'/api/{i}?q=../../../x', t=41 + i, agent='python-requests/2', status=404) for i in range(4)]
         self.assertIn('script', finding(*script)['needs_person'])
         self.assertIn('web page', finding(row(BOTH))['needs_person'])
+
+    def test_whoever_uses_the_bait_is_held(self):
+        def use(t=0, **more):
+            return [dict(dict(when=NOON + t, client=A, method='GET', target='/api/v1/orders', status=200, agent=CHROME, sec_fetch_site='', used='bait-1'), **more)]
+        for u in (dict(via='token'), dict(via='form', sec_fetch_site='same-origin'), dict(via='form', agent='curl/8.7')):
+            f = finding(row(), diary=use(**u))
+            self.assertEqual((f['verdict'], f['hold'], [e['signal'] for e in f['evidence']]), ('hostile', True, ['bait_used']), u)
+        tricked = finding(row(), diary=use(via='form', sec_fetch_site='cross-site'))  # a page can submit a form for its visitor
+        self.assertEqual((tricked['verdict'], tricked['hold']), ('suspicious', False))
+        self.assertTrue(finding(diary=use(via='token'))['hold'])  # seen only by the snare
+        late = finding(row(), diary=use(5000, via='token'))
+        self.assertEqual((late['requests'], late['last'][11:16]), (2, '13:23'))
+        self.assertEqual(finding(row('/api/v1/orders'), diary=use(1, via='token'))['requests'], 1)  # both logs saw the same request
+        self.assertEqual(finding(row(t=90000), diary=use(via='token'))['verdict'], 'clear')  # the address may have a new owner
+        self.assertEqual(finding(row(), diary=[dict(use()[0], used=None, tried='bait-1')])['verdict'], 'clear')
+        family = [row(p, t=i) for i, p in enumerate(('/', '/a.css', '/a.png'))]
+        self.assertFalse(finding(*family, diary=use(9, via='token'))['hold'])
 
     def test_a_script_that_takes_the_bait_is_held(self):
         self.assertTrue(finding(row(BOTH, agent='python-requests/2'))['hold'])
@@ -377,6 +425,17 @@ class Baiting(Folder):
         self.assertEqual(self.get('/home')[0], 302)
         who = snare.trace(self.diary, copy['service'])
         self.assertEqual((who[A]['given'], who['9.9.9.9']['used']), (2, 1))
+
+    def test_from_the_snare_to_the_hunt(self):
+        token, log, key = self.scene.secret()['token'], self.dir / 'log', self.scene.secret()
+        log.write_text(row(client='9.9.9.9') + '\n')
+        self.get('/api/v1/orders', X_Api_Key=token)
+        self.ask(('POST', '/login', {'X-Forwarded-For': '1.2.3.4', 'User-Agent': CHROME, 'Sec-Fetch-Site': 'cross-site'}, f'user={key["account"]}&password={key["password"]}'.encode()))
+        self.assertEqual([e['via'] for e in self.diary.read()], ['token', 'form'])
+        code, out, _ = command('hunt', log, '--diary', self.dir / 'd', '--json')
+        self.assertEqual((code, {f['client']: f['hold'] for f in json.loads(out)['findings']}), (1, {A: True, '1.2.3.4': False}))
+        self.assertIn('bait_used', command('hunt', log, '--diary', self.dir / 'd')[1])
+        self.assertEqual(command('hunt', log, '--diary', self.dir / 'wrong name')[0], 4)
 
     def test_nothing_to_compare_and_nothing_public(self):
         for p in ('/.env', '/.git/config', '/backup', '/login', self.scene.bundle + '.map'):

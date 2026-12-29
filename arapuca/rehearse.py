@@ -13,7 +13,7 @@ CHROME = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, l
 
 class Stage:
     def __init__(self, seed):
-        self.r, self.rows, self.taken = random.Random(seed), [], set()
+        self.r, self.rows, self.taken, self.diary = random.Random(seed), [], set(), []
 
     def address(self):
         while True:
@@ -104,6 +104,31 @@ def treasure_hunter(s):
     return [me]
 
 
+def patient_guesser(s):
+    """Guesses folder names all day long, one every few minutes."""
+    me, t = s.address(), s.r.randint(0, 20000)
+    for name in ('wordpress', 'WordPress', 'wp', 'WP', 'old', 'OLD', 'new', 'backup', 'test', 'demo', '2023', '2024', 'site'):
+        s.act(me, t, f'/{name}', CHROME.format(96), 404, method='HEAD')
+        t += s.r.uniform(120, 700)
+    return [me]
+
+
+def runner(s):
+    """Changes address in the middle of a list and goes on."""
+    out, t = [s.address(), s.address()], s.r.randint(0, 40000)
+    for i in range(90):
+        s.act(out[i >= 60], t + i * .1, f'/x{i}.php', CHROME.format(70 + i % 9), 404)
+    return out
+
+
+def thief(s):
+    """Read a bait password earlier, and now uses it. Only the diary of the snare knows."""
+    me, t = s.address(), s.r.randint(0, 40000)
+    s.act(me, t, '/api/v1/customers', CHROME.format(142), 200)
+    s.diary.append(dict(when=DAWN + t, client=me, method='GET', target='/api/v1/customers', status=200, agent=CHROME.format(142), sec_fetch_site='', used='fleet-reader-12345', via='token'))
+    return [me]
+
+
 def crawler(s):
     """A search engine following old links."""
     me, t = s.address(), s.r.randint(0, 20000)
@@ -133,7 +158,7 @@ def public(s, people=300):
 
 
 # what should happen to each character
-CAST = {loud_agent: 'held', patient_impostor: 'held', thinker: 'reported', relay: 'joined', treasure_hunter: 'noticed',
+CAST = {loud_agent: 'held', patient_impostor: 'held', thinker: 'reported', relay: 'joined', treasure_hunter: 'noticed', patient_guesser: 'noticed', runner: 'joined', thief: 'held',
         tricked_visitor: 'free', office: 'free', home: 'free', crawler: 'clear', link_preview: 'free', public: 'clear'}
 
 
@@ -146,7 +171,7 @@ def rehearse(seed=1, save=None):
     if save:
         with open(save, 'w', encoding='utf-8') as f:
             f.write('\n'.join(lines) + '\n')
-    report = hunt(lines)
+    report = hunt(lines, diary=stage.diary)
     by = {f['client']: f for f in report['findings']}
     joined = [set(c['addresses']) for c in report['campaigns']]
     out = []

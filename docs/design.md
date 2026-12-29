@@ -10,13 +10,17 @@ Services that open links other people post, such as chat previews and search eng
 
 ## Kinds, not points
 
-Points reward repetition. Arapuca counts independent kinds of evidence, listed in the [guide](guide.md#hunt). Reputation is a kind, but a weak one: addresses change hands.
+Points reward repetition. Arapuca counts independent kinds of evidence, listed in the [guide](guide.md#hunt). One exception: a password that exists only in the snare. Nobody uses it by accident, so it decides alone. A page can submit the login form for its visitor, so a form sent from another site, or of unknown origin by a browser, is only suspicious. Reputation is a kind, but a weak one: addresses change hands.
 
 ## Knowing what it cannot see
 
 - `borrowed_browser` stays silent until the log proves that real browsers reach it with the header: twenty of them, nine out of ten. Otherwise a proxy that removes it would turn everybody into a suspect.
 - A log full of internal addresses gets a warning instead of a verdict.
 - An address with five or more browsers or sessions is treated as shared. So is one where a browser loads whole pages, images and styles included, next to a script that attacks.
+
+## Joining addresses
+
+Company is not evidence. An address that takes over from another, or that was refused the same list, is shown next to it and keeps its own verdict: the next owner of an address, or another user of the same free tool, should not pay for somebody else.
 
 ## Quarantine
 
@@ -39,6 +43,8 @@ Everything matched against a visitor's text has a bounded cost, and a test feeds
 - An agent that drives a real browser looks like a person. It is reported and never held automatically.
 - An agent can use five browser names, or open pages in a real browser, to look like a shared address. It is still reported.
 - `foreign_software` misses a scanner that asks for one or two things, one that calls itself a search engine, one that loads a picture or a style first, and every product that the site has. A site that answers 200 to everything silences it.
+- An attacker who waits more than ten seconds between addresses, or changes browser names with them, is not joined.
+- `guessed_names` knows common folder names only.
 - A mail scanner posing as Chrome may look like `borrowed_browser`: allow yours.
 - `declared_tool` and `impossible_value` stop working when somebody edits a line.
 - `inspect` knows a handful of names from public reports. Finding nothing proves little.

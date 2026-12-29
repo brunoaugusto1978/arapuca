@@ -1,10 +1,12 @@
 """Groups events by visitor, weighs the evidence and joins visitors that are one attacker."""
 import ipaddress
+import json
+from bisect import bisect_left, bisect_right
 from collections import defaultdict
 from datetime import datetime, timezone
 
 from .events import LogReader, tidy
-from .signals import DEFAULT_LURES, DETECTORS, Visitor, is_script, must_send_origin, product
+from .signals import DEFAULT_LURES, DETECTORS, FETCHER, Visitor, is_script, must_send_origin, product
 
 ORDER = ('clear', 'watch', 'suspicious', 'hostile')
 
@@ -13,7 +15,7 @@ def weigh(evidence):
     """Independent kinds of evidence decide, not a sum of points."""
     kinds = {e.kind for e in evidence}
     strong = any(e.strong for e in evidence)
-    if (strong and len(kinds) >= 2) or len(kinds) >= 3:
+    if any(e.decisive for e in evidence) or (strong and len(kinds) >= 2) or len(kinds) >= 3:
         return 'hostile'
     if strong or len(kinds) == 2 or any(e.notable or not e.forgeable for e in evidence):
         return 'suspicious'
@@ -55,8 +57,40 @@ def network(address):
         return address
 
 
+def handoffs(visitors):
+    """One address stops and another goes on at once: same browser names, same kind of refusals, no target repeated."""
+    runs = []
+    for client, events in visitors.items():
+        targets, agents = {tidy(e.path) for e in events if e.refused}, {e.agent for e in events}
+        if len(targets) >= 20 and sum(e.refused for e in events) >= .9 * len(events) and not any(FETCHER.search(a) for a in agents):
+            times = [e.when for e in events]
+            runs.append((min(times), max(times), client, targets, agents))
+    runs.sort(key=lambda r: r[0])
+    ends = sorted(runs, key=lambda r: r[1])
+    clock = [r[1] for r in ends]
+    chain = {}  # address: everybody in the same chain
+    for start, _, client, targets, agents in runs:
+        for _, _, other, before, names in ends[bisect_left(clock, start - 10):bisect_right(clock, start + 2)][:50]:
+            if other != client and len(targets & before) <= .02 * len(targets) and len(agents & names) >= .5 * len(agents | names):
+                a, b = sorted((chain.setdefault(client, {client}), chain.setdefault(other, {other})), key=len)
+                if a is not b:
+                    b |= a
+                    chain.update(dict.fromkeys(a, b))
+    return list({id(c): c for c in chain.values()}.values())
+
+
+def same_tool(visitors, clients):
+    """Suspects that were refused exactly the same list. One tool, perhaps in the hands of several people."""
+    lists = defaultdict(set)
+    for c in clients:
+        targets = frozenset(tidy(e.path) for e in visitors[c] if e.refused)
+        if len(targets) >= 5:
+            lists[targets].add(c)
+    return [dict(targets=len(t), example=sorted(t)[:4], addresses=sorted(c)) for t, c in sorted(lists.items(), key=lambda x: (-len(x[1]), sorted(x[0]))) if len(c) >= 2]
+
+
 def campaigns(visitors):
-    """Addresses that are one attacker: the same session travels, or one TLS handshake splits a target list."""
+    """Addresses that are one attacker: the same session travels, one TLS handshake splits a target list, or one address takes over from another."""
     sessions, handshakes = defaultdict(set), defaultdict(set)
     for client, events in visitors.items():
         for e in events:
@@ -65,6 +99,7 @@ def campaigns(visitors):
         if events[0].tls and all(e.refused for e in events):
             handshakes[events[0].tls].add(client)
     found = [('one session on many networks', c) for c in sessions.values() if len(c) >= 4 and len({network(x) for x in c}) >= 3]
+    found += [('one address stopped and the next went on at once, targets never repeated', c) for c in handoffs(visitors)]
     for clients in handshakes.values():
         asked = [e.path for c in clients for e in visitors[c]]
         if len({network(c) for c in clients}) >= 10 and len(set(asked)) >= .8 * len(asked):
@@ -103,7 +138,7 @@ def iso(t):
     return datetime.fromtimestamp(t, timezone.utc).isoformat(timespec='seconds')
 
 
-def hunt(lines, lures=DEFAULT_LURES, proxies=(), header='x-forwarded-for', ignore=(), reported=()):
+def hunt(lines, lures=DEFAULT_LURES, proxies=(), header='x-forwarded-for', ignore=(), reported=(), diary=()):
     """Read-only. Returns a report that can be saved as JSON."""
     reader = LogReader(proxies, header)
     visitors = defaultdict(list)
@@ -112,12 +147,22 @@ def hunt(lines, lures=DEFAULT_LURES, proxies=(), header='x-forwarded-for', ignor
         visitors[e.client].append(e)
         for name, seen in (('status', e.status), ('tls', e.tls), ('session', e.session), ('origin', e.origin is not None)):
             fields[name] += bool(seen)
+    uses = defaultdict(list)
+    for u in diary:
+        if u.get('used') and isinstance(u.get('client'), str) and isinstance(u.get('when'), (int, float)):
+            uses[u['client']].append(u)
+    for client, used in uses.items():  # the web log may be older, or may not show who reached the snare
+        for e in LogReader()(json.dumps(u) for u in used):
+            if not any(abs(x.when - e.when) <= 5 and x.path == e.path for x in visitors[client]):
+                visitors[client].append(e)
+        if not visitors[client]:
+            del visitors[client]
     lures, reliable = {tidy(x) for x in lures}, origin_is_reliable(visitors)
     installed = installed_products(visitors, lures)
     reported, ignore = listed_visitors(visitors, reported), frozenset(ignore)
     findings = []
     for client, events in visitors.items():
-        v = Visitor(client, events, lures, reliable, reported, installed)
+        v = Visitor(client, events, lures, reliable, reported, installed, uses.get(client, ()))
         evidence = [e for e in (d(v) for d in DETECTORS) if e and (e.strong or e.signal not in ignore)]
         if not evidence:
             continue
@@ -129,7 +174,8 @@ def hunt(lines, lures=DEFAULT_LURES, proxies=(), header='x-forwarded-for', ignor
     total = reader.lines - reader.unreadable
     report = dict(schema=1, lines=reader.lines, unreadable=reader.unreadable, visitors=len(visitors),
                   fields={k: round(fields[k] / max(1, total), 3) for k in ('status', 'tls', 'session', 'origin')},
-                  warnings=[], findings=findings, campaigns=campaigns(visitors))
+                  warnings=[], findings=findings, campaigns=campaigns(visitors),
+                  same_tool=same_tool(visitors, [f['client'] for f in findings if f['verdict'] in ('suspicious', 'hostile')]))
     inside = sum(len(ev) for c, ev in visitors.items() if not is_public(c))
     if total and inside > .9 * total:
         report['warnings'].append('Almost every request comes from an internal address. The log probably records your proxy, not the visitor: see --proxy.')
@@ -161,7 +207,7 @@ def measure(report, most=.001):
         stop.append(f"{verdicts['hostile']} visitors look hostile: review them by hand.")
     if holds:
         stop.append(f'{holds} would be held: confirm each one.')
-    blind = dict(status='refused_sweep, foreign_software and checks_its_work', tls='one_handshake_many_names and half of the campaigns',
+    blind = dict(status='refused_sweep, foreign_software, guessed_names and checks_its_work', tls='one_handshake_many_names and half of the campaigns',
                  session='campaigns that share a session', origin='borrowed_browser')
     return dict(ready=not stop, reasons=stop, visitors=report['visitors'], verdicts=verdicts, would_hold=holds,
                 signals={s: dict(visitors=n, share=round(n / total, 5)) for (s, _), n in sorted(count.items(), key=lambda x: -x[1])},
