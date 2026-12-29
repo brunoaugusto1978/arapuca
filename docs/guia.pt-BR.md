@@ -59,12 +59,13 @@ python3 -m arapuca hunt access.log --json > report.json
 
 **Hostil** significa um sinal forte mais outro tipo, ou três tipos. Uma senha da isca em uso basta sozinha. `hold` diz se uma máquina pode agir sozinha, e `needs_person` diz por que não.
 
-O `foreign_software` sozinho basta para **suspeito**: cinco caminhos, ou três produtos, em dez minutos. A maioria de quem ele encontra é varredura comum, não agente de IA. Ele não diz nada sobre um produto que a sua aplicação usa.
+O `foreign_software` sozinho basta para **suspeito**: cinco caminhos, ou três produtos, em dez minutos; vinte caminhos se ele também carrega estilos ou imagens, como um navegador. A maioria de quem ele encontra é varredura comum, não agente de IA. Ele não diz nada sobre um produto que a sua aplicação usa.
 
 O `guessed_names` também basta para **suspeito**, sem limite de tempo, porque quem é paciente tenta um nome a cada poucos minutos.
 
-O `hunt` também mostra endereços relacionados. Nenhum dos dois grupos isola ninguém:
+O `hunt` também mostra endereços relacionados. Nenhum grupo isola ninguém:
 
+- `network 2001:db8::/64`: o IPv6 dá uma rede inteira a um só cliente, e um programa pode usar um endereço novo a cada pedido. Aparece quando os endereços juntos fizeram mais do que qualquer um deles sozinho. Outra pessoa pode estar nessa rede, então a decisão é sua.
 - `[CAMPAIGN]`: provavelmente um só atacante. A mesma sessão em muitas redes, uma impressão TLS que divide uma lista de alvos, ou um endereço que para enquanto outro continua na hora, com os mesmos nomes de navegador e alvos novos.
 - `[SAME TOOL]`: suspeitos que receberam recusa exatamente nos mesmos caminhos. Usam o mesmo programa, talvez sem se conhecer.
 

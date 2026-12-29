@@ -209,7 +209,9 @@ def thinking_rhythm(v):
 @detector
 def refused_sweep(v):
     refused = {e.path for e in v.events if e.refused}
-    if not v.loads_assets and len(v.paths) >= 25 and len(refused) >= .4 * len(v.paths):
+    pages = {p for p in refused if not PAGE_PART.search(p)}  # an old page can ask for many pictures that are gone
+    alone = not v.loads_assets and len(refused) >= .4 * len(v.paths)
+    if len(v.paths) >= 25 and (alone or len(pages) >= max(50, .8 * len(v.paths))):  # one style sheet does not excuse a hundred refusals
         return Evidence('refused_sweep', 'sweep', f'{len(refused)} of {len(v.paths)} paths refused')
 
 
@@ -219,13 +221,13 @@ def foreign_software(v):
     browsing = {e.agent for e in v.events if e.status < 400 and STATIC.search(e.path)}
     recent = {}
     for e in v.events:
-        name = product(e.path) if e.refused and e.agent not in browsing and not FETCHER.search(e.agent) and tidy(e.path) not in v.lures else None
+        name = product(e.path) if e.refused and not FETCHER.search(e.agent) and tidy(e.path) not in v.lures else None
         if not name or name in v.installed:
             continue
         recent = {p: x for p, x in recent.items() if e.when - x[0] <= 600}
         recent[tidy(e.path)] = (e.when, name)
         found = sorted({n for _, n in recent.values()})
-        if len(recent) >= 5 or len(found) >= 3:
+        if len(recent) >= 20 or (e.agent not in browsing and (len(recent) >= 5 or len(found) >= 3)):
             return Evidence('foreign_software', 'sweep', f'{len(recent)} paths of {", ".join(found)} within {e.when - min(t for t, _ in recent.values()):.0f} s, none exists here', notable=True)
 
 

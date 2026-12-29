@@ -1,2 +1,2 @@
 """Arapuca: traps, hunting and quarantine for AI attack agents."""
-__version__ = "1.0.3"
+__version__ = "1.0.4"

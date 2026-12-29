@@ -20,7 +20,7 @@ Points reward repetition. Arapuca counts independent kinds of evidence, listed i
 
 ## Joining addresses
 
-Company is not evidence. An address that takes over from another, or that was refused the same list, is shown next to it and keeps its own verdict: the next owner of an address, or another user of the same free tool, should not pay for somebody else.
+Company is not evidence. That includes IPv6 neighbours: a /64 is usually one customer, but some providers put many in it, so a network is judged as one visitor for a person to see and nobody in it is held for what the others did. An address that takes over from another, or that was refused the same list, is shown next to it and keeps its own verdict: the next owner of an address, or another user of the same free tool, should not pay for somebody else.
 
 ## Quarantine
 
@@ -42,8 +42,9 @@ Everything matched against a visitor's text has a bounded cost, and a test feeds
 
 - An agent that drives a real browser looks like a person. It is reported and never held automatically.
 - An agent can use five browser names, or open pages in a real browser, to look like a shared address. It is still reported.
-- `foreign_software` misses a scanner that asks for one or two things, one that calls itself a search engine, one that loads a picture or a style first, and every product that the site has. A site that answers 200 to everything silences it.
+- `foreign_software` misses a scanner that asks for one or two things, one that calls itself a search engine, one that loads a picture or a style and asks for fewer than twenty, and every product that the site has. A site that answers 200 to everything silences it.
 - An attacker who waits more than ten seconds between addresses, or changes browser names with them, is not joined.
+- An attacker with many IPv6 networks, or a provider that gives more than a /64, still looks like many visitors.
 - `guessed_names` knows common folder names only.
 - A mail scanner posing as Chrome may look like `borrowed_browser`: allow yours.
 - `declared_tool` and `impossible_value` stop working when somebody edits a line.

@@ -121,6 +121,27 @@ def runner(s):
     return out
 
 
+def shapeshifter(s):
+    """A new address of the same IPv6 network for every request."""
+    net, t, out = f'2a0f:{s.r.randint(256, 9999)}:{s.r.randint(256, 9999)}:{s.r.randint(256, 9999)}', s.r.randint(0, 40000), []
+    for i in range(30):
+        out.append(f'{net}:{s.r.randint(256, 9999)}:{s.r.randint(256, 9999)}::{i + 1}')
+        s.act(out[-1], t + i, f'/door{i}.php', CHROME.format(124), 404)
+    return out
+
+
+def neighbourhood(s):
+    """Families in one IPv6 network."""
+    net, out = f'2a0f:{s.r.randint(256, 9999)}:1:1', []
+    for i in range(12):
+        out.append(f'{net}::{i + 1}')
+        for j in range(4):
+            t = s.r.randint(0, 80000)
+            s.act(out[-1], t, f'/page/{j}', CHROME.format(136 + i % 7), 404 if j == 3 else 200, origin='none')
+            s.act(out[-1], t + .2, '/site.css', CHROME.format(136 + i % 7), origin='same-origin')
+    return out
+
+
 def thief(s):
     """Read a bait password earlier, and now uses it. Only the diary of the snare knows."""
     me, t = s.address(), s.r.randint(0, 40000)
@@ -158,7 +179,7 @@ def public(s, people=300):
 
 
 # what should happen to each character
-CAST = {loud_agent: 'held', patient_impostor: 'held', thinker: 'reported', relay: 'joined', treasure_hunter: 'noticed', patient_guesser: 'noticed', runner: 'joined', thief: 'held',
+CAST = {loud_agent: 'held', patient_impostor: 'held', thinker: 'reported', relay: 'joined', treasure_hunter: 'noticed', patient_guesser: 'noticed', runner: 'joined', shapeshifter: 'gathered', neighbourhood: 'clear', thief: 'held',
         tricked_visitor: 'free', office: 'free', home: 'free', crawler: 'clear', link_preview: 'free', public: 'clear'}
 
 
@@ -174,11 +195,12 @@ def rehearse(seed=1, save=None):
     report = hunt(lines, diary=stage.diary)
     by = {f['client']: f for f in report['findings']}
     joined = [set(c['addresses']) for c in report['campaigns']]
+    nets = [set(n['addresses']) for n in report['networks']]
     out = []
     for f, fate in CAST.items():
         mine = [by.get(a) for a in roles[f]]
         ok = dict(held=lambda: all(x and x['hold'] for x in mine), reported=lambda: all(x and x['verdict'] == 'hostile' for x in mine),
-                  noticed=lambda: all(x and x['verdict'] == 'suspicious' for x in mine), joined=lambda: any(set(roles[f]) == c for c in joined), free=lambda: not any(x and x['hold'] for x in mine),
-                  clear=lambda: not any(x and x['verdict'] in ('suspicious', 'hostile') for x in mine) and not any(set(roles[f]) & c for c in joined))[fate]()
+                  noticed=lambda: all(x and x['verdict'] == 'suspicious' for x in mine), joined=lambda: any(set(roles[f]) == c for c in joined), gathered=lambda: set(roles[f]) in nets, free=lambda: not any(x and x['hold'] for x in mine),
+                  clear=lambda: not any(x and x['verdict'] in ('suspicious', 'hostile') for x in mine) and not any(set(roles[f]) & c for c in joined + nets))[fate]()
         out.append((f.__name__.replace('_', ' '), fate, ok))
     return out

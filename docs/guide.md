@@ -59,12 +59,13 @@ python3 -m arapuca hunt access.log --json > report.json
 
 **Hostile** means one strong signal plus another kind, or three kinds. A bait password in use is enough by itself. `hold` says whether a machine may act alone, and `needs_person` says why not.
 
-`foreign_software` alone is enough for **suspicious**: five paths, or three products, in ten minutes. Most visitors it finds are ordinary scanners, not AI agents. It says nothing about a product your site answers for.
+`foreign_software` alone is enough for **suspicious**: five paths, or three products, in ten minutes; twenty paths if it also loads styles or pictures, as a browser does. Most visitors it finds are ordinary scanners, not AI agents. It says nothing about a product your site answers for.
 
 `guessed_names` is also enough for **suspicious**, with no time limit, because patient scanners try one name every few minutes.
 
-`hunt` also shows addresses that belong together. Neither group puts anybody in quarantine:
+`hunt` also shows addresses that belong together. No group puts anybody in quarantine:
 
+- `network 2001:db8::/64`: IPv6 gives one customer a whole network, and a program can use a new address for every request. Shown when the addresses together did more than any of them alone. Somebody else may live there, so the decision is yours.
 - `[CAMPAIGN]`: probably one attacker. The same session on many networks, one TLS handshake that splits a target list, or one address that stops while another goes on at once with the same browser names and new targets.
 - `[SAME TOOL]`: suspects that were refused exactly the same paths. They run the same program, perhaps without knowing each other.
 

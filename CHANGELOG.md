@@ -1,5 +1,12 @@
 # Changes
 
+## 1.0.4 (2026-12-29)
+
+- Loading one style sheet no longer hides a sweep. A scanner on a real site read the styles, asked for 137 things that did not exist, and `refused_sweep` stayed silent. The signal still ignores pictures and scripts that are gone.
+- `foreign_software` also speaks about a visitor that loads styles, after twenty paths instead of five.
+- An IPv6 /64 is also judged as one visitor, and shown when its addresses together did more than any of them alone. Never held automatically. Tested on invented traffic only: we have not seen it in a real log.
+- `rehearse` has two more characters: the shapeshifter and the neighbourhood.
+
 ## 1.0.3 (2026-12-29)
 
 Learned from three days in the log of a real static site, and from using our own bait.

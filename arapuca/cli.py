@@ -53,6 +53,11 @@ def cmd_hunt(a):
                 print(f"    {e['signal']}: {e['detail']!a}")
             if f['verdict'] == 'hostile':
                 print('    quarantine: ' + ('allowed' if f['hold'] else f"needs a person, {f['needs_person']}"))
+        for n in r['networks']:
+            print(f"\n{MARK[n['verdict']]} network {n['network']}  {len(n['addresses'])} addresses, {n['requests']} requests, {n['first']} to {n['last']}")
+            for e in n['evidence']:
+                print(f"    {e['signal']}: {e['detail']!a}")
+            print('    quarantine: needs a person, ' + ('several people seem to share this network' if n['shared'] else 'somebody else may live in this network'))
         for c in r['campaigns']:
             print(f"\n[CAMPAIGN] {len(c['addresses'])} addresses in {c['networks']} networks: {'; '.join(c['reasons'])}\n    {', '.join(c['addresses'][:6])}{' ...' if len(c['addresses']) > 6 else ''}")
     if not a.json:
@@ -62,7 +67,7 @@ def cmd_hunt(a):
         print('WARNING: ' + w, file=sys.stderr)
     if r['lines'] and r['unreadable'] > r['lines'] / 2:
         return 2
-    return int(any(f['verdict'] == 'hostile' for f in r['findings']) or bool(r['campaigns']))
+    return int(any(f['verdict'] == 'hostile' for f in r['findings'] + r['networks']) or bool(r['campaigns']))
 
 
 def cmd_hold(a):

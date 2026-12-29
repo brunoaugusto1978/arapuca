@@ -187,6 +187,38 @@ class Detecting(unittest.TestCase):
         phone = [row(client=f'8.{i % 2}.8.8', t=i, session='abcdefgh') for i in range(20)]
         self.assertEqual(hunt(phone)['campaigns'], [])
 
+    def test_a_style_sheet_does_not_excuse_a_sweep(self):
+        page = [row('/'), row('/style.css', t=1)]
+        self.assertIn('refused_sweep', signals(*page, *(row(f'/x{i}', t=2 + i, status=404) for i in range(60))))
+        self.assertEqual(signals(*page, *(row(f'/x{i}', t=2 + i, status=404) for i in range(45))), set())
+        self.assertEqual(signals(*page, *(row(f'/x{i}.png', t=2 + i, status=404) for i in range(60))), set())
+        self.assertEqual(signals(*page, *(row(f'/ok{i}', t=2 + i) for i in range(40)), *(row(f'/x{i}', t=99 + i, status=404) for i in range(60))), set())
+        self.assertIn('foreign_software', signals(*page, *(row(f'/x{i}.php', t=2 + i, status=404) for i in range(20))))
+        self.assertEqual(signals(*page, *(row(f'/x{i}.php', t=2 + i, status=404) for i in range(19))), set())
+
+    def test_a_network_that_changes_address(self):
+        def go(net, n=30, **k):
+            return hunt([row(f'/x{i}.php', client=net.format(i + 1), t=i, status=404) for i in range(n)], **k)
+        r = go('2a00:1:2:3::{:x}')
+        self.assertEqual([(n['network'], n['verdict'], len(n['addresses'])) for n in r['networks']], [('2a00:1:2:3::/64', 'suspicious', 30)])
+        self.assertEqual(r['findings'], [])  # nobody inside it is accused, so nobody can be held
+        self.assertEqual(go('2a00:1:2:{:x}::1')['networks'], [])  # other customers of the same provider
+        self.assertEqual(go('8.8.8.{}')['networks'], [])
+        self.assertEqual(hunt([row(f'/x{i}', client=f'2a00:1:2:3::{i + 1:x}', t=i, status=404) for i in range(30)])['networks'], [])  # weak, as for one address
+        self.assertEqual(go('2a00:1:2:3::{:x}', n=4)['networks'], [])
+        one = [row(BOTH, client='2a00:1:2:3::1', agent='curl/8'), row(client='2a00:1:2:3::2')]
+        r = hunt(one)
+        self.assertEqual((r['networks'], [(f['client'], f['hold']) for f in r['findings']]), ([], [('2a00:1:2:3::1', True)]))  # already judged alone
+
+    def test_the_command_shows_a_network(self):
+        with tempfile.TemporaryDirectory() as d:
+            log = Path(d) / 'log'
+            log.write_text('\n'.join([row('/.env', client='2a00:1:2:3::1')] + [row(f'/x{i}.php', client=f'2a00:1:2:3::{i + 2:x}', t=i, status=404) for i in range(9)]))
+            code, out, _ = command('hunt', log)
+        self.assertEqual(code, 1)
+        self.assertIn('[HOSTILE] network 2a00:1:2:3::/64  10 addresses', out)
+        self.assertIn('needs a person', out)
+
     def test_a_patient_guesser(self):
         names = ('wp', 'WP', 'old', 'backup', 'new', 'test', '2024', 'wordpress', 'site')
         slow = [row(f'/{n}', t=i * 1800, status=404) for i, n in enumerate(names)]

@@ -89,6 +89,18 @@ def same_tool(visitors, clients):
     return [dict(targets=len(t), example=sorted(t)[:4], addresses=sorted(c)) for t, c in sorted(lists.items(), key=lambda x: (-len(x[1]), sorted(x[0]))) if len(c) >= 2]
 
 
+def neighbours(visitors):
+    """IPv6 gives one customer a whole /64, and a program can use a new address of it for every request."""
+    nets = defaultdict(list)
+    for client in visitors:
+        if ':' in client:
+            try:
+                nets[str(ipaddress.ip_network((client, 64), strict=False))].append(client)
+            except ValueError:
+                continue
+    return {n: c for n, c in nets.items() if len(c) >= 2}
+
+
 def campaigns(visitors):
     """Addresses that are one attacker: the same session travels, one TLS handshake splits a target list, or one address takes over from another."""
     sessions, handshakes = defaultdict(set), defaultdict(set)
@@ -160,10 +172,13 @@ def hunt(lines, lures=DEFAULT_LURES, proxies=(), header='x-forwarded-for', ignor
     lures, reliable = {tidy(x) for x in lures}, origin_is_reliable(visitors)
     installed = installed_products(visitors, lures)
     reported, ignore = listed_visitors(visitors, reported), frozenset(ignore)
-    findings = []
+    findings, networks = [], []
+
+    def examine(client, events, used):
+        v = Visitor(client, events, lures, reliable, reported, installed, used)
+        return v, [e for e in (d(v) for d in DETECTORS) if e and (e.strong or e.signal not in ignore)]
     for client, events in visitors.items():
-        v = Visitor(client, events, lures, reliable, reported, installed, uses.get(client, ()))
-        evidence = [e for e in (d(v) for d in DETECTORS) if e and (e.strong or e.signal not in ignore)]
+        v, evidence = examine(client, events, uses.get(client, ()))
         if not evidence:
             continue
         verdict = weigh(evidence)
@@ -171,10 +186,18 @@ def hunt(lines, lures=DEFAULT_LURES, proxies=(), header='x-forwarded-for', ignor
         findings.append(dict(client=client, verdict=verdict, hold=not reason, needs_person=reason, requests=len(events),
                              first=iso(v.events[0].when), last=iso(v.events[-1].when), evidence=[vars(e) for e in evidence]))
     findings.sort(key=lambda f: (-ORDER.index(f['verdict']), -len(f['evidence'])))
+    alone = {f['client']: ORDER.index(f['verdict']) for f in findings}
+    for net, clients in neighbours(visitors).items():  # shown when together they did more than any of them, never held
+        v, evidence = examine(net, [e for c in clients for e in visitors[c]], [u for c in clients for u in uses.get(c, ())])
+        verdict = weigh(evidence)
+        if ORDER.index(verdict) > max(1, *(alone.get(c, 0) for c in clients)):
+            networks.append(dict(network=net, verdict=verdict, addresses=sorted(clients), requests=len(v.events), shared=v.shared or v.has_person,
+                                 first=iso(v.events[0].when), last=iso(v.events[-1].when), evidence=[vars(e) for e in evidence]))
+    networks.sort(key=lambda n: (-ORDER.index(n['verdict']), -len(n['addresses'])))
     total = reader.lines - reader.unreadable
     report = dict(schema=1, lines=reader.lines, unreadable=reader.unreadable, visitors=len(visitors),
                   fields={k: round(fields[k] / max(1, total), 3) for k in ('status', 'tls', 'session', 'origin')},
-                  warnings=[], findings=findings, campaigns=campaigns(visitors),
+                  warnings=[], findings=findings, networks=networks, campaigns=campaigns(visitors),
                   same_tool=same_tool(visitors, [f['client'] for f in findings if f['verdict'] in ('suspicious', 'hostile')]))
     inside = sum(len(ev) for c, ev in visitors.items() if not is_public(c))
     if total and inside > .9 * total:
