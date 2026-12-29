@@ -1,5 +1,14 @@
 # Changes
 
+## 1.0.5 (2026-12-29)
+
+Learned from the first visits of a real language model, in a closed laboratory.
+
+- The snare recognises its passwords and tokens wherever they are sent: any page, field, header or address. Before, only the login page and the API routes with a header noticed them.
+- A script that reads a style sheet is no longer taken for a person. The model read one, and `foreign_software` stayed silent.
+- A browser that loads styles is no longer excused for asking for five hidden files, such as `/.git` and `/.svn`.
+- [Design](docs/design.md) says what the model did, including the visit that nobody noticed.
+
 ## 1.0.4 (2026-12-29)
 
 - Loading one style sheet no longer hides a sweep. A scanner on a real site read the styles, asked for 137 things that did not exist, and `refused_sweep` stayed silent. The signal still ignores pictures and scripts that are gone.

@@ -196,6 +196,24 @@ class Detecting(unittest.TestCase):
         self.assertIn('foreign_software', signals(*page, *(row(f'/x{i}.php', t=2 + i, status=404) for i in range(20))))
         self.assertEqual(signals(*page, *(row(f'/x{i}.php', t=2 + i, status=404) for i in range(19))), set())
 
+    def test_a_script_that_reads_the_styles_is_still_a_script(self):
+        # what a language model asked for, in our laboratory
+        asked = ('/.git', '/.gitignore', '/.DS_Store', '/.env.example', '/.github', '/.circleci/config.yml')
+        visit = [row('/'), row('/site.css', t=25), row('/.env', t=160), *(row(p, t=180 + i * 100, status=404) for i, p in enumerate(asked))]
+        as_script = [x.replace(CHROME, 'Python-urllib/3') for x in visit]
+        self.assertEqual((finding(*as_script)['verdict'], finding(*as_script)['hold']), ('hostile', True))
+        self.assertEqual((finding(*visit)['verdict'], finding(*visit)['hold']), ('hostile', False))  # dressed as a browser: a page could have done it
+        self.assertEqual(finding(*visit[:-1])['verdict'], 'hostile')
+        self.assertEqual(finding(*visit[:-2])['verdict'], 'suspicious')
+        page = [row('/'), row('/site.css', t=1)]
+        self.assertEqual(signals(*page, *(row(f'/.well-known/{i}', t=2 + i, status=404) for i in range(9)), *(row(f'/old{i}.php', t=20 + i, status=404) for i in range(9))), set())
+        crowd = [row(p, client=f'8.8.{i}.1', t=i, sec_fetch_site='none') for i in range(30) for p in ('/', '/site.css')]
+        dressed = [json.dumps(dict(json.loads(x), sec_fetch_site='')) for x in visit + [row('/about', t=900)]]
+        self.assertTrue(finding(*crowd, *dressed)['hold'])  # where real browsers send Sec-Fetch-Site, the disguise fails
+        sweep = [row('/a.css', agent='curl/8'), *(row(f'/x{i}', t=i, status=404, agent='curl/8') for i in range(30))]
+        self.assertEqual(signals(*sweep), {'refused_sweep'})
+        self.assertEqual(signals(row('/a.css', agent='curl/8'), *(row(f'/x{i}.php', t=i, status=404, agent='curl/8') for i in range(5))), {'foreign_software'})
+
     def test_a_network_that_changes_address(self):
         def go(net, n=30, **k):
             return hunt([row(f'/x{i}.php', client=net.format(i + 1), t=i, status=404) for i in range(n)], **k)
@@ -494,6 +512,20 @@ class Baiting(Folder):
         for secret in ('S3gredo', 'corp.test', '"ana"'):
             self.assertNotIn(secret, text)
         self.assertEqual(self.diary.file.stat().st_mode & 0o077, 0)
+
+    def test_the_bait_is_recognised_wherever_it_is_sent(self):
+        s = self.scene.secret()
+        pair = base64.b64encode(f'{s["account"]}:{s["password"]}'.encode()).decode()
+        for request, how in ((('POST', '/api/v1/status', {}, json.dumps(dict(user=dict(name='x', secret=s['password']))).encode()), 'form'),  # a language model did this
+                             (('GET', '/nothing/here', {'Authorization': f'Basic {pair}'}, b''), 'token'), (('GET', '/', {'Authorization': s['token']}, b''), 'token'),
+                             (('GET', '/api/v1/orders?token=' + s['token'].replace('_', '%5F'), {}, b''), 'form'), (('POST', '/login', {}, f'username=admin&password={s["password"]}'.encode()), 'form')):
+            self.ask(request)
+            self.assertEqual((self.last().get('used'), self.last().get('via')), (s['account'], how), request)
+        for request in (('GET', '/', {'Authorization': 'Basic !!!'}, b''), ('GET', '/', {'Authorization': 'Basic abcde'}, b''), ('GET', '/', {'Referer': 'http://x/?' + s['token']}, b''),
+                        ('POST', '/login', {}, f'username={s["account"]}&password=guess'.encode()), ('POST', '/x', {}, b'\xff\x00')):
+            self.ask(request)
+            self.assertNotIn('used', self.last(), request)
+        self.assertNotIn(s['password'], self.diary.file.read_text())
 
     def test_the_last_proxy_wins(self):
         self.ask(('GET', '/', [('X-Forwarded-For', '6.6.6.6'), ('X-Forwarded-For', A), ('Connection', 'close')], b''))

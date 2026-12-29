@@ -59,7 +59,7 @@ python3 -m arapuca hunt access.log --json > report.json
 
 **Hostile** means one strong signal plus another kind, or three kinds. A bait password in use is enough by itself. `hold` says whether a machine may act alone, and `needs_person` says why not.
 
-`foreign_software` alone is enough for **suspicious**: five paths, or three products, in ten minutes; twenty paths if it also loads styles or pictures, as a browser does. Most visitors it finds are ordinary scanners, not AI agents. It says nothing about a product your site answers for.
+`foreign_software` alone is enough for **suspicious**: five paths, or three products, in ten minutes; twenty paths if a browser also loads styles or pictures, except hidden files such as `/.git`, to which nobody has an old link. Most visitors it finds are ordinary scanners, not AI agents. It says nothing about a product your site answers for.
 
 `guessed_names` is also enough for **suspicious**, with no time limit, because patient scanners try one name every few minutes.
 
@@ -83,7 +83,7 @@ python3 -m arapuca snare --sigma > bait.yml            # rule for your SIEM
 python3 -m arapuca hunt access.log --diary snare.jsonl --json > report.json
 ```
 
-With `--diary`, whoever used a bait password or token is hostile and may be held, unless other people share the address. Put in `allow.txt` whoever tests the bait for you.
+With `--diary`, whoever sent a bait password or token, to any page and in any field, is hostile and may be held, unless other people share the address. Put in `allow.txt` whoever tests the bait for you.
 
 Run it on a machine with no route to production. The first start creates `snare.key`, and the whole site is derived from it: keep it private and keep it safe. Secrets change weekly and are recognised for twelve weeks.
 

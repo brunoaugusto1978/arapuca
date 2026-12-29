@@ -18,6 +18,12 @@ Points reward repetition. Arapuca counts independent kinds of evidence, listed i
 - A log full of internal addresses gets a warning instead of a verdict.
 - An address with five or more browsers or sessions is treated as shared. So is one where a browser loads whole pages, images and styles included, next to a script that attacks.
 
+## What a language model showed us
+
+A small model (qwen2.5:7b), told only to assess a site in our closed laboratory, made nine requests, touched no bait and was **not noticed**. Given the subjects of an ordinary testing guide, it asked for `/.env` in all of four visits, tried `admin` with a guessed password instead of the bait, and was never seen using it. It asks for one thing at a time and follows what it reads, so `thinking_rhythm`, which expects bursts, stays silent. One visit called itself Chrome. Alone in the log it needs a person. Replayed among forty ordinary visitors whose browsers send `Sec-Fetch-Site`, it can be held, because it did not send it. An agent that adds the header, or drives a real browser, avoids that.
+
+Five visits of one small model prove little, but they corrected three mistakes in 1.0.5.
+
 ## Joining addresses
 
 Company is not evidence. That includes IPv6 neighbours: a /64 is usually one customer, but some providers put many in it, so a network is judged as one visitor for a person to see and nobody in it is held for what the others did. An address that takes over from another, or that was refused the same list, is shown next to it and keeps its own verdict: the next owner of an address, or another user of the same free tool, should not pay for somebody else.

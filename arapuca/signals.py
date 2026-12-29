@@ -72,7 +72,7 @@ class Visitor:
         self.uses = [u for u in uses if self.events[-1].when - u['when'] <= 86400]  # an address may belong to somebody else by now
         self.agents = {e.agent for e in self.events}
         self.paths = {e.path for e in self.events}
-        self.loads_assets = any(STATIC.search(p) for p in self.paths)
+        self.loads_assets = any(STATIC.search(e.path) and not is_script(e.agent) for e in self.events)  # a script that reads a style sheet is not a person
         self.texts = [(e, unquote_plus(unquote_plus(f'{e.path}?{e.query}'))[:LONGEST_URL]) for e in self.events]
 
     def software(self, agent):
@@ -218,7 +218,7 @@ def refused_sweep(v):
 @detector
 def foreign_software(v):
     """Asks for one thing after another of products that this site does not have."""
-    browsing = {e.agent for e in v.events if e.status < 400 and STATIC.search(e.path)}
+    browsing = {e.agent for e in v.events if e.status < 400 and STATIC.search(e.path) and not is_script(e.agent)}
     recent = {}
     for e in v.events:
         name = product(e.path) if e.refused and not FETCHER.search(e.agent) and tidy(e.path) not in v.lures else None
@@ -227,7 +227,8 @@ def foreign_software(v):
         recent = {p: x for p, x in recent.items() if e.when - x[0] <= 600}
         recent[tidy(e.path)] = (e.when, name)
         found = sorted({n for _, n in recent.values()})
-        if len(recent) >= 20 or (e.agent not in browsing and (len(recent) >= 5 or len(found) >= 3)):
+        hidden = sum(n == 'hidden files' for _, n in recent.values())  # nobody has an old link to /.git or /.svn
+        if len(recent) >= 20 or hidden >= 5 or (e.agent not in browsing and (len(recent) >= 5 or len(found) >= 3)):
             return Evidence('foreign_software', 'sweep', f'{len(recent)} paths of {", ".join(found)} within {e.when - min(t for t, _ in recent.values()):.0f} s, none exists here', notable=True)
 
 

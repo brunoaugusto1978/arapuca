@@ -59,7 +59,7 @@ python3 -m arapuca hunt access.log --json > report.json
 
 **Hostil** significa um sinal forte mais outro tipo, ou três tipos. Uma senha da isca em uso basta sozinha. `hold` diz se uma máquina pode agir sozinha, e `needs_person` diz por que não.
 
-O `foreign_software` sozinho basta para **suspeito**: cinco caminhos, ou três produtos, em dez minutos; vinte caminhos se ele também carrega estilos ou imagens, como um navegador. A maioria de quem ele encontra é varredura comum, não agente de IA. Ele não diz nada sobre um produto que a sua aplicação usa.
+O `foreign_software` sozinho basta para **suspeito**: cinco caminhos, ou três produtos, em dez minutos; vinte caminhos se um navegador também carrega estilos ou imagens, exceto arquivos ocultos como `/.git`, para os quais ninguém tem um link antigo. A maioria de quem ele encontra é varredura comum, não agente de IA. Ele não diz nada sobre um produto que a sua aplicação usa.
 
 O `guessed_names` também basta para **suspeito**, sem limite de tempo, porque quem é paciente tenta um nome a cada poucos minutos.
 
@@ -83,7 +83,7 @@ python3 -m arapuca snare --sigma > bait.yml            # regra para o seu SIEM
 python3 -m arapuca hunt access.log --diary snare.jsonl --json > report.json
 ```
 
-Com `--diary`, quem usou uma senha ou um token da isca é hostil e pode ser isolado, a não ser que outras pessoas dividam o endereço. Ponha no `allow.txt` quem testa a isca para você.
+Com `--diary`, quem enviou uma senha ou um token da isca, em qualquer página e em qualquer campo, é hostil e pode ser isolado, a não ser que outras pessoas dividam o endereço. Ponha no `allow.txt` quem testa a isca para você.
 
 Rode em uma máquina sem rota para a produção. A primeira execução cria o `snare.key`, e o site inteiro deriva dele: mantenha em segredo e com cópia. Os segredos mudam toda semana e são reconhecidos por doze semanas.
 

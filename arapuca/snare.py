@@ -6,6 +6,7 @@ visitor: an agent that compares two addresses finds no difference. Nothing a vis
 written down, because the visitor may turn out to be a real person.
 """
 import asyncio
+import base64
 import hashlib
 import hmac
 import html
@@ -18,7 +19,7 @@ import secrets
 import sys
 import time
 from pathlib import Path
-from urllib.parse import parse_qsl
+from urllib.parse import parse_qsl, unquote_plus
 
 from .events import split_target, tidy
 from .signals import DEFAULT_LURES
@@ -61,6 +62,24 @@ class Scene:
             if (token and same(token, s['token'])) or (same(account, s['account']) and same(password, s['password'])):
                 return s['account']
         return ''
+
+    def carried(self, target, headers, body):
+        """(account, how) when a bait password or token is anywhere in the request, whatever the page. Another site can make a browser send
+        a form or an address, but not these headers."""
+        login = re.match(r'(?i)basic\s+([\w+/=-]{1,4000})$', headers.get('authorization', ''))
+        try:
+            login = base64.b64decode(login[1] + '===', b'-_' if set('-_') & set(login[1]) else None).decode('utf-8', 'replace') if login else ''
+        except ValueError:
+            login = ''
+        own = '\n'.join([login, *(v for k, v in headers.items() if k in ('authorization', 'cookie') or k.startswith('x-'))])
+        sent = f'{target}\n' + body.decode('utf-8', 'replace')
+        sent += '\n' + unquote_plus(sent)
+        for back in range(REMEMBER):
+            s = self.secret(self.week() - back)
+            for text, how in ((own, 'token'), (sent, 'form')):
+                if s['token'] in text or s['password'] in text:
+                    return s['account'], how
+        return '', ''
 
     def is_bait_account(self, name):
         return any(same(name, self.secret(self.week() - back)['account']) for back in range(REMEMBER))
@@ -162,6 +181,10 @@ class Snare:
         self.visits[client] = self.visits.get(client, 0) + 1
         path, query = split_target(target)
         status, text, kind, extra, notes = self.answer(method, tidy(path), headers, body)
+        if 'used' not in notes:
+            owner, how = self.scene.carried(target, headers, body)
+            if owner:
+                notes = dict(notes, used=owner, via=how)
         self.diary.write(when=round(self.scene.clock(), 3), client=client, method=method[:20], target=path[:500], parameters=names(parse_qsl(query, max_num_fields=50)) if query else [],
                          status=status, agent=headers.get('user-agent', '')[:300], sec_fetch_site=headers.get('sec-fetch-site', ''), bytes=len(body), **notes)
         await asyncio.sleep(random.uniform(*self.delay))
