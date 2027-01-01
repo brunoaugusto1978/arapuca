@@ -1,5 +1,10 @@
 # Changes
 
+## 1.1.1 (2027-01-01)
+
+- `study` in Portuguese no longer leaves details in English, and says whether quarantine is allowed or needs a person.
+- Singular and plural are right in both languages.
+
 ## 1.1.0 (2027-01-01)
 
 Learned from the first strangers that took the bait, and from reading the source of an attack tool.

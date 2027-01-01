@@ -21,8 +21,8 @@ from arapuca.hunt import hunt, measure
 from arapuca.inspect_host import inspect
 from arapuca.quarantine import Quarantine
 from arapuca.rehearse import rehearse
-from arapuca.signals import DEFAULT_LURES
-from arapuca.study import WORDS, study
+from arapuca.signals import DEFAULT_LURES, DETECTORS
+from arapuca.study import DETAILS, REASONS, WORDS, study, told
 
 ROOT = Path(__file__).resolve().parent.parent
 CHROME = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36'
@@ -727,6 +727,45 @@ class Studying(Folder):
             self.assertEqual(WORDS[language].keys(), WORDS['en'].keys())
             self.assertIn('T1595.002', self.study(rows, language=language, full=True))
         self.assertIn('## Every request', self.study(rows, full=True))
+
+    def test_nothing_is_left_in_english(self):
+        plain = {'declared_tool', 'lure_touched', 'bait_used', 'impossible_value', 'unsigned_token'}  # only a name or a path
+        self.assertEqual({d.__name__ for d in DETECTORS} - plain, set(DETAILS))
+        said = {}
+        many = lambda paths, n=1, **k: [row(p, t=i * n, **k) for i, p in enumerate(paths)]
+        crowd = [row('/', client=f'9.9.{i}.1', sec_fetch_site='none') for i in range(40)]
+        for rows, k in ((crowd + many(['/a'] * 12, sec_fetch_site=''), {}), (many(['/', '/'], agent='Googlebot') + many(['/'], agent='bingbot'), {}), ([row('/', agent='Googlebot')] + [row('/', agent=CHROME + x) for x in 'ab'], {}),
+                        ([row('/', agent=a, tls='t13', t=i) for i, a in enumerate(('curl/8', 'wget/1', 'nuclei'))], {}), (many([f'/x{i}' for i in range(30)], status=404), {}),
+                        (many(['/a.php', '/.svn/x', '/b.php', '/x.sql', '/pma/'], status=404), {}), (many([f'/{x}' for x in ('old', 'new', 'bak', 'test', 'demo', 'dev', 'tmp', 'copy')], status=404), {}),
+                        (many(['/openapi.json', '/api/a', '/api/b', '/api/c']), {}), ([row(f'/n/{i}', t=i * 9 + j, method=m) for i in range(3) for j, m in enumerate(('PUT', 'GET'))], {}), (many(['/?q=<script>', '/?q={{7*7}}']), {}),
+                        (many(["/i?a=5'", "/i?a=5''", '/i?a=5"']), {}), (many(['/buy'] * 15, .01, method='POST'), {}), (many(['/login'] * 20, method='POST', status=401), {}), (many([f'/o/{i}' for i in range(100)]), {}),
+                        (many(['/.env', '/.env.bak', '/.env.old', '/.git/HEAD', '/.git/config']), {}), ([row('/')], dict(reported=[A])),
+                        ([row(f'/t/{b}', t=b * 30 + i * .5) for b in range(10) for i in range(2 + b % 3)], {})):
+            said.update({e['signal']: e for f in hunt(rows, **k)['findings'] if f['client'] == A for e in f['evidence']})
+        self.assertEqual(set(DETAILS) - set(said), set())
+        for name, e in said.items():
+            self.assertEqual(told(e, 'en'), e['detail'])
+            if name in DETAILS:
+                self.assertNotEqual(told(e, 'pt'), e['detail'], name)
+                self.assertNotRegex(told(e, 'pt'), r'\b(?:within|paths|says|and|the|none|hidden|requests|refused)\b', name)
+        trick = dict(signal='lure_touched', detail='5 different ones within 8 s')
+        self.assertEqual(told(trick, 'pt'), trick['detail'])  # the visitor wrote it
+        odd = dict(signal='collects_lures', detail='5 different ones within 8 s, and something new')
+        self.assertEqual(told(odd, 'pt'), odd['detail'])  # better in English than cut
+        source = (ROOT / 'arapuca/hunt.py').read_text()
+        reasons = re.findall(r"return '([^']+)'", source[source.index('def why_not_hold'):source.index('def origin_is_reliable')])
+        self.assertEqual(set(reasons) - {'not hostile'}, set(REASONS))
+
+    def test_the_report_says_who_decides(self):
+        lures = ('/.env', '/.env.bak', '/.env.old', '/.git/HEAD', '/.git/config')
+        for agent, pt, en in (('ureq/2', 'Isolamento: permitido', 'Quarantine: allowed'), (CHROME, 'precisa de uma pessoa, uma página poderia', 'needs a person, a web page could')):
+            rows = [row(p, t=i, agent=agent) for i, p in enumerate(lures)]
+            self.assertIn(pt, self.study(rows, language='pt'))
+            self.assertIn(en, self.study(rows))
+        text = self.study([row('/.env', status=404)], language='pt')
+        self.assertIn(': 1 pedido em', text)
+        self.assertIn('0 atendidos, 1 recusado\n', text)
+        self.assertNotIn('Isolamento', text)
 
     def test_who_passed_the_password_on(self):
         entry = lambda client, t, **k: dict(when=NOON + t, client=client, method='GET', target='/.env', status=200, agent='curl/8', **k)

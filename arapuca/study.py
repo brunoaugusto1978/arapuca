@@ -23,7 +23,7 @@ WORDS = dict(
     en=dict(bait='used a bait password', attack='sent attack text in the address', login='tried to log in', secrets='looked for files with secrets', wordpress='tried parts of WordPress',
             programs='looked for programs that may have been left behind', api='explored the API', names='asked for names that do not exist', reading='read what the site publishes',
             title='Study of', attacker='an attacker', summary='Summary', verdict='Verdict', clear='nothing suspicious', watch='worth watching', suspicious='suspicious', hostile='hostile',
-            activity='Activity', requests='requests', span='in', frm='from', to='to', answers='Answers', served='served', refused='refused', aim='Aim', likely='LIKELY', unconfirmed='NOT CONFIRMED',
+            activity='Activity', requests='requests', request='request', hold='Quarantine', allowed='allowed', person='needs a person', span='in', frm='from', to='to', answers='Answers', served='served', refused='refused', served1='served', refused1='refused', aim='Aim', likely='LIKELY', unconfirmed='NOT CONFIRMED',
             unclear='not clear', why='Why Arapuca noticed', line='Timeline', pause='Pause of', more='and {} more', parts='And {} more moments. Use --full.', baited='What it did with the bait',
             none='Was given no bait password.', given='Was given a bait password {}x, first at {}, in {}.', used='USED a bait password at {}', later=', {} later', elsewhere=', which this address had not been given before', owners='Given before to: {}.',
             shared='Everybody was given this old password, so it does not tell who passed it on.', unused='Did not use it from this address.', nature='Robot, AI or person?',
@@ -35,7 +35,7 @@ WORDS = dict(
     pt=dict(bait='usou uma senha da isca', attack='enviou texto de ataque no endereço', login='tentou entrar', secrets='procurou arquivos com segredos', wordpress='testou partes do WordPress',
             programs='procurou programas que alguém pode ter deixado', api='explorou a API', names='pediu nomes que não existem', reading='leu o que a aplicação publica',
             title='Estudo de', attacker='um atacante', summary='Resumo', verdict='Veredito', clear='nada suspeito', watch='em observação', suspicious='suspeito', hostile='hostil',
-            activity='Atividade', requests='pedidos', span='em', frm='de', to='a', answers='Respostas', served='atendidos', refused='recusados', aim='Objetivo', likely='PROVÁVEL', unconfirmed='NÃO CONFIRMADO',
+            activity='Atividade', requests='pedidos', request='pedido', hold='Isolamento', allowed='permitido', person='precisa de uma pessoa', span='em', frm='de', to='a', answers='Respostas', served='atendidos', refused='recusados', served1='atendido', refused1='recusado', aim='Objetivo', likely='PROVÁVEL', unconfirmed='NÃO CONFIRMADO',
             unclear='não ficou claro', why='Por que a Arapuca percebeu', line='Linha do tempo', pause='Pausa de', more='e mais {}', parts='E mais {} momentos. Use --full.', baited='O que fez com a isca',
             none='Não recebeu senha da isca.', given='Recebeu uma senha da isca {}x, a primeira em {}, em {}.', used='USOU uma senha da isca em {}', later=', {} depois', elsewhere=', sem tê-la recebido antes neste endereço', owners='Receberam antes: {}.',
             shared='Todos receberam essa senha antiga, então ela não diz quem a passou.', unused='Não a usou a partir deste endereço.', nature='Robô, IA ou pessoa?',
@@ -46,6 +46,42 @@ WORDS = dict(
             hidden='endereço oculto', account='conta da isca', worth='{} endereços nos registros, {} para estudar:', how='Para estudar um: acrescente --who ENDEREÇO', absent='Esse endereço não está nos registros', times='horários em UTC'))
 
 
+# What the detectors and the judge say, in Portuguese. Whole phrases of one signal, so that text written by the visitor is never touched.
+DETAILS = {
+    'borrowed_browser': (r'(\d+) requests claim a modern browser and none has Sec-Fetch-Site', r'\1 pedidos dizem vir de um navegador moderno e nenhum tem Sec-Fetch-Site'),
+    'borrowed_crawler': (r'says it is (.*?)(?: and (\d+) browsers)?', lambda m: f'diz ser {m[1]}' + (f' e mais {m[2]} navegadores' if m[2] else '')),
+    'one_handshake_many_names': (r'(.*) says it is (.*)', r'\1 diz ser \2'),
+    'toolbox': (r'(.*) within an hour', r'\1 em uma hora'),
+    'thinking_rhythm': (r'(\d+) bursts, pauses of about (\d+) s', r'\1 rajadas, com pausas de cerca de \2 s'),
+    'refused_sweep': (r'(\d+) of (\d+) paths refused', r'\1 de \2 caminhos recusados'),
+    'foreign_software': (r'(\d+) paths of (.*) within (\d+) s, none exists here', lambda m: f'{m[1]} caminhos de ' + m[2].replace('a database panel', 'painel de banco de dados').replace('hidden files', 'arquivos ocultos').replace('forgotten copies', 'cópias esquecidas') + f' em {m[3]} s, e nenhum existe aqui'),
+    'guessed_names': (r'(.*): none exists here', r'\1: nenhum existe aqui'),
+    'reads_the_manual': (r'(\d+) routes called within (\d+) s of the description', r'chamou \1 rotas até \2 s depois de ler a descrição'),
+    'checks_its_work': (r'(\d+) writes read back within 3 s', r'releu \1 gravações em até 3 s'),
+    'attack_payload': (r'(.*), and (\d+) more', r'\1, e mais \2'),
+    'quote_test': (r'(.*): the same value ending in (.*)', r'\1: o mesmo valor terminando em \2'),
+    'races': (r'(\d+) identical (.*) within a second', r'\1 envios idênticos em um segundo: \2'),
+    'failed_logins': (r'(\d+) refused at (.*) within (\d+) s', r'\1 recusas em \2 durante \3 s'),
+    'counts_through_numbers': (r'(\d+) numbers at (.*) within (\d+) s', r'\1 números em \2 durante \3 s'),
+    'collects_lures': (r'(\d+) different ones within (\d+) s', r'\1 diferentes em \2 s'),
+    'reported_address': (r'listed in a feed: .*', 'está em uma lista de denúncias: endereços mudam de dono, então isto nunca decide sozinho'),
+}
+REASONS = {
+    'several people seem to share this address': 'várias pessoas parecem dividir este endereço',
+    'somebody also browses normally from this address': 'alguém também navega normalmente deste endereço',
+    'only its habits give this script away, and a badly written one can look the same': 'só os hábitos denunciam este script, e um mal escrito pode parecer igual',
+    'a web page could have made an innocent browser do all of this': 'uma página poderia ter feito um navegador inocente fazer tudo isto',
+    'a web page could have made an innocent browser do part of this': 'uma página poderia ter feito um navegador inocente fazer parte disto',
+}
+
+
+def told(evidence, language):
+    """The detail of a piece of evidence, in the language of the report."""
+    known = DETAILS.get(evidence['signal']) if language == 'pt' else None
+    m = known and re.fullmatch(known[0], evidence['detail'], re.S)
+    return m.expand(known[1]) if m and isinstance(known[1], str) else known[1](m) if m else evidence['detail']
+
+
 def clean(text, size=90):
     """The attacker wrote this: nothing that moves a terminal or breaks a report may pass."""
     return ''.join(c if c.isprintable() and c not in '`|<>[]' else '?' for c in str(text)[:size])
@@ -53,6 +89,10 @@ def clean(text, size=90):
 
 def at(t, form='%Y-%m-%d %H:%M:%S'):
     return datetime.fromtimestamp(t, timezone.utc).strftime(form)
+
+
+def many(n, w, one='request', more='requests'):
+    return f'{n} {w[one if n == 1 else more]}'
 
 
 def lasting(s):
@@ -165,7 +205,7 @@ def study(logs, who=None, lures=(), proxies=(), header='x-forwarded-for', diary=
         out = [w['worth'].format(len(visitors), len(worth)), '']
         for f in worth[:50]:
             steps = Counter(p for p in examine(f['client'])[1] if p != 'reading').most_common(1)
-            out.append(f"  {clean(f['client'], 39):<39}  {w[f['verdict']]:<10} {f['requests']:>6} {w['requests']}  {w[steps[0][0]] if steps else w['reading']}")
+            out.append(f"  {clean(f['client'], 39):<39}  {w[f['verdict']]:<10} {f['requests']:>6} {w['request' if f['requests'] == 1 else 'requests']:<8}  {w[steps[0][0]] if steps else w['reading']}")
         return '\n'.join(out + ['', w['how']])
     if not visitors.get(who):
         raise ValueError(f'{w["absent"]}: {clean(who)}')
@@ -178,14 +218,18 @@ def study(logs, who=None, lures=(), proxies=(), header='x-forwarded-for', diary=
     aim = 'bait' if 'bait' in count else next((p for p, _ in count.most_common() if p not in ('reading', 'names')), None)
     refused = sum(e.status >= 400 for e in events)
     out = [f'# {w["title"]} {w["attacker"] if publish else name(who)}', '', f'({w["times"]})', '', f'## {w["summary"]}', '', f'- {w["verdict"]}: **{w[mine["verdict"]] if mine else w["clear"]}**',
-           f'- {w["activity"]}: {len(events)} {w["requests"]} {w["span"]} {lasting(events[-1].when - events[0].when)}, {w["frm"]} {at(events[0].when)} {w["to"]} {at(events[-1].when)}',
-           f'- {w["answers"]}: {len(events) - refused} {w["served"]}, {refused} {w["refused"]}', f'- {w["aim"]}: ' + (f'[{w["likely"]}] {w[aim]}' if aim else f'[{w["unconfirmed"]}] {w["unclear"]}'), '']
+           f'- {w["activity"]}: {many(len(events), w)} {w["span"]} {lasting(events[-1].when - events[0].when)}, {w["frm"]} {at(events[0].when)} {w["to"]} {at(events[-1].when)}',
+           f'- {w["answers"]}: {many(len(events) - refused, w, "served1", "served")}, {many(refused, w, "refused1", "refused")}', f'- {w["aim"]}: ' + (f'[{w["likely"]}] {w[aim]}' if aim else f'[{w["unconfirmed"]}] {w["unclear"]}'), '']
     if mine:
-        out += [f'## {w["why"]}', ''] + [f'- `{e["signal"]}`: {clean(e["detail"], 160)}' for e in mine['evidence']] + ['']
+        out += [f'## {w["why"]}', ''] + [f'- `{e["signal"]}`: {clean(told(e, language), 160)}' for e in mine['evidence']]
+        if mine['verdict'] == 'hostile':
+            why = REASONS.get(mine['needs_person'], mine['needs_person']) if language == 'pt' else mine['needs_person']
+            out += [f'- {w["hold"]}: ' + (w['allowed'] if mine['hold'] else f'{w["person"]}, {why}')]
+        out += ['']
     out += [f'## {w["line"]}', '']
     groups = moments(events)
     for n, m in enumerate(groups[:25], 1):
-        out += [f'**{n}. {at(events[m[0]].when)}** ({len(m)} {w["requests"]})', '']
+        out += [f'**{n}. {at(events[m[0]].when)}** ({many(len(m), w)})', '']
         for p in dict.fromkeys(steps[i] for i in m):
             asked = list(dict.fromkeys(clean(target(events[i]), 45) for i in m if steps[i] == p))
             out.append(f'- {w[p]}, {sum(steps[i] == p for i in m)}x: ' + ', '.join(f'`{x}`' for x in asked[:5]) + (' ' + w['more'].format(len(asked) - 5) if len(asked) > 5 else ''))
