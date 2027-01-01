@@ -62,12 +62,23 @@ def cmd_hunt(a):
             print(f"\n[CAMPAIGN] {len(c['addresses'])} addresses in {c['networks']} networks: {'; '.join(c['reasons'])}\n    {', '.join(c['addresses'][:6])}{' ...' if len(c['addresses']) > 6 else ''}")
     if not a.json:
         for t in r['same_tool']:
-            print(f"\n[SAME TOOL] {len(t['addresses'])} addresses were refused the same {t['targets']} paths, perhaps not one person\n    {', '.join(t['addresses'][:6])}{' ...' if len(t['addresses']) > 6 else ''}")
+            print(f"\n[SAME TOOL] {len(t['addresses'])} addresses tried {'the same' if t['exact'] else 'almost the same list, with these in common:'} {t['targets']} paths, perhaps not one person\n    {', '.join(t['addresses'][:6])}{' ...' if len(t['addresses']) > 6 else ''}")
     for w in r['warnings']:
         print('WARNING: ' + w, file=sys.stderr)
     if r['lines'] and r['unreadable'] > r['lines'] / 2:
         return 2
     return int(any(f['verdict'] == 'hostile' for f in r['findings'] + r['networks']) or bool(r['campaigns']))
+
+
+def cmd_study(a):
+    from .signals import DEFAULT_LURES
+    from .snare import Diary
+    from .study import study
+    if a.diary:
+        Path(a.diary).stat()
+    text = study([lines_of([x]) for x in a.logs], a.who, a.lure or DEFAULT_LURES, a.proxy, a.header, list(Diary(a.diary).read()) if a.diary else [], a.language, a.full, a.publish)
+    print(text)
+    return 0
 
 
 def cmd_hold(a):
@@ -137,7 +148,7 @@ def cmd_rehearse(a):
     from .rehearse import rehearse
     result = rehearse(a.seed, a.save)
     for who, fate, ok in result:
-        print(f"{'ok  ' if ok else 'FAIL'} {who:<18} should be {fate}")
+        print(f"{'ok  ' if ok else 'FAIL'} {who:<20} should be {fate}")
     return int(not all(ok for *_, ok in result))
 
 
@@ -168,7 +179,7 @@ def cmd_gateway(a):
 
 
 def parser():
-    p = argparse.ArgumentParser(prog='arapuca', description='Traps, hunting and quarantine for AI attack agents.')
+    p = argparse.ArgumentParser(prog='arapuca', description='Traps, hunting and quarantine for attackers, AI agents included.')
     p.add_argument('--version', action='version', version=f'arapuca {__version__}')
     sub = p.add_subparsers(dest='command', metavar='command', required=True)
 
@@ -201,6 +212,12 @@ def parser():
     about_logs(c)
     c.add_argument('--json', action='store_true', help='full report')
     c.add_argument('--all', action='store_true', help='show weak findings too')
+    c = add('study', cmd_study, 'Write a report about one attacker, to learn from it. Changes nothing.')
+    about_logs(c)
+    c.add_argument('--who', metavar='ADDRESS', help='without it, lists who is worth studying')
+    c.add_argument('--full', action='store_true', help='add every request')
+    c.add_argument('--publish', action='store_true', help='hide addresses and bait accounts; read it before you post it')
+    c.add_argument('--language', choices=['en', 'pt'], default='en')
     c = add('hold', cmd_hold, 'Quarantine what a hunt found, for a limited time.')
     c.add_argument('report', help='output of hunt --json')
     about_folder(c)

@@ -44,8 +44,10 @@ python3 -m arapuca hunt access.log --json > report.json
 |---|---|---|---|
 | `declared_tool`: diz o próprio nome | identidade | sim | sim |
 | `borrowed_browser`: navegador sem os cabeçalhos dele | identidade | | sim |
+| `borrowed_crawler`: diz ser o Google ou um serviço de IA, e também outra coisa | identidade | | |
 | `one_handshake_many_names`: uma impressão TLS, três programas | identidade | | sim |
 | `lure_touched`: pediu a isca | isca | sim | só vindo de script |
+| `collects_lures`: cinco iscas diferentes em dez minutos | isca | **decide sozinho** | só se um script pediu as cinco |
 | `bait_used`: usou uma senha ou um token da isca. Precisa do `--diary` | isca usada | **decide sozinho** | um token, um script ou o formulário da própria isca |
 | `impossible_value`: valores inventados que agentes repetem | sondagem | sim | só vindo de script |
 | `thinking_rhythm`: rajadas desiguais, pausas iguais | ritmo | | |
@@ -54,13 +56,15 @@ python3 -m arapuca hunt access.log --json > report.json
 | `guessed_names`: oito nomes de pasta, como `/old` ou `/backup`, mesmo bem devagar | varredura | | |
 | `reads_the_manual`, `checks_its_work` | sequência | | |
 | `attack_payload`: SQL, scripts, comandos, modelos ou arquivos alheios no endereço. Cinco pedidos com três textos diferentes decidem | payload | muitos | um script |
+| `quote_test`: um valor que termina com uma aspa, depois duas, depois outro sinal | payload | | |
+| `races`: quinze envios idênticos em um segundo | corrida | | |
 | `failed_logins`: vinte senhas recusadas em dez minutos | adivinhação | | |
 | `counts_through_numbers`: cem pedidos, usuários ou faturas em dez minutos, um número de cada vez | contagem | | |
 | `unsigned_token` | payload | | |
 | `toolbox`: três ferramentas em uma hora | ferramentas | | |
 | `reported_address`: está em uma lista passada no `--feed` | reputação | | |
 
-**Hostil** significa um sinal forte mais outro tipo, ou três tipos. Uma senha da isca em uso, ou muitos payloads, bastam sozinhos. `hold` diz se uma máquina pode agir sozinha, e `needs_person` diz por que não.
+**Hostil** significa um sinal forte mais outro tipo, ou três tipos. Uma senha da isca em uso, muitos payloads ou uma lista de iscas bastam sozinhos. `hold` diz se uma máquina pode agir sozinha, e `needs_person` diz por que não.
 
 O `foreign_software` sozinho basta para **suspeito**: cinco caminhos, ou três produtos, em dez minutos; vinte caminhos se um navegador também carrega estilos ou imagens, exceto arquivos ocultos como `/.git`, para os quais ninguém tem um link antigo. A maioria de quem ele encontra é varredura comum, não agente de IA. Ele não diz nada sobre um produto que a sua aplicação usa.
 
@@ -72,9 +76,21 @@ O `hunt` também mostra endereços relacionados. Nenhum grupo isola ninguém:
 
 - `network 2001:db8::/64`: o IPv6 dá uma rede inteira a um só cliente, e um programa pode usar um endereço novo a cada pedido. Aparece quando os endereços juntos fizeram mais do que qualquer um deles sozinho. Outra pessoa pode estar nessa rede, então a decisão é sua.
 - `[CAMPAIGN]`: provavelmente um só atacante. A mesma sessão em muitas redes, uma impressão TLS que divide uma lista de alvos, ou um endereço que para enquanto outro continua na hora, com os mesmos nomes de navegador e alvos novos.
-- `[SAME TOOL]`: suspeitos que receberam recusa exatamente nos mesmos caminhos. Usam o mesmo programa, talvez sem se conhecer.
+- O `[CAMPAIGN]` também junta vizinhos que começam juntos e dividem uma lista de arquivos ocultos.
+- `[SAME TOOL]`: suspeitos que tentaram os mesmos caminhos, ou uma lista de oito ou mais que é pelo menos 80% igual. As iscas contam mesmo quando o `snare` responde a elas. Usam o mesmo programa, talvez sem se conhecer.
 
 As iscas embutidas são `/.env` e as cópias comuns (`.bak`, `.dev`, `.local`, `.old`, `.production`, `.save`), `/.git/config`, `/.git/HEAD` e `/.aws/credentials`. O `--lure` as substitui.
+
+## study
+
+```bash
+python3 -m arapuca study access.log --diary snare.jsonl --language pt                       # quem vale a pena estudar
+python3 -m arapuca study access.log --diary snare.jsonl --language pt --who 203.0.113.7     # o relatório
+```
+
+Um relatório em Markdown: o objetivo, a linha do tempo, o que fez com a isca, se parece um robô, as técnicas do MITRE ATT&CK e quem fez o mesmo. Os horários são em UTC. O `--full` acrescenta todos os pedidos. Pode receber vários registros: um pedido que passou por dois servidores conta uma vez só.
+
+O `--publish` esconde os endereços e as contas da isca. Ele não sabe o que mais é privado nos seus caminhos, então leia o relatório antes de publicar.
 
 ## snare
 

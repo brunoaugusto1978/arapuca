@@ -10,7 +10,7 @@ Services that open links other people post, such as chat previews and search eng
 
 ## Kinds, not points
 
-Points reward repetition. Arapuca counts independent kinds of evidence, listed in the [guide](guide.md#hunt). Two exceptions decide alone, because nobody innocent does them: five requests with three different attacks, and using a password that exists only in the snare. A page can submit the login form for its visitor, so a form sent from another site, or of unknown origin by a browser, is only suspicious. Reputation is a kind, but a weak one: addresses change hands.
+Points reward repetition. Arapuca counts independent kinds of evidence, listed in the [guide](guide.md#hunt). Three exceptions decide alone, because nobody innocent does them: five requests with three different attacks, asking for five different lures, and using a password that exists only in the snare. When a page could have caused the exception, a person decides. A page can submit the login form for its visitor, so a form sent from another site, or of unknown origin by a browser, is only suspicious. Reputation is a kind, but a weak one: addresses change hands.
 
 ## Knowing what it cannot see
 
@@ -26,7 +26,7 @@ Five visits of one small model prove little, but they corrected three mistakes i
 
 ## Joining addresses
 
-Company is not evidence. That includes IPv6 neighbours: a /64 is usually one customer, but some providers put many in it, so a network is judged as one visitor for a person to see and nobody in it is held for what the others did. An address that takes over from another, or that was refused the same list, is shown next to it and keeps its own verdict: the next owner of an address, or another user of the same free tool, should not pay for somebody else.
+Company is not evidence. That includes IPv6 neighbours: a /64 is usually one customer, but some providers put many in it, so a network is judged as one visitor for a person to see and nobody in it is held for what the others did. An address that takes over from another, that tried the same list, or that divides one with its neighbours, is shown next to it and keeps its own verdict: the next owner of an address, or another user of the same free tool, should not pay for somebody else.
 
 ## Quarantine
 
@@ -38,7 +38,7 @@ SQLite holds the state, so a change happens completely or not at all, two runs c
 - Every small network (IPv4 /24, IPv6 /64) is given its own secrets each week, so one used elsewhere points to who took it. Neighbours see the same. The price: whoever compares two distant networks sees a difference. Until 1.0.6 everybody was given the same.
 - No list of secrets is stored. Each one carries its owner's mark, disguised, and only the key can read it or make another.
 - The bait names paths, never an address, so it does not reveal where the snare is.
-- After 150 requests answers slow down, on sixteen connections at most.
+- Answers take the same time for everybody. Until 1.0.7 they slowed down after 150 requests, and guides for attackers teach that a sudden slowness means a trap.
 - Paths that do not exist answer 404. A site that says yes to everything gives itself away.
 
 ## Patterns
@@ -54,6 +54,9 @@ Everything matched against a visitor's text has a bounded cost, and a test feeds
 - An attacker with many IPv6 networks, or a provider that gives more than a /64, still looks like many visitors.
 - Arapuca is not a WAF. It reads what already happened, so the first requests of any attack arrive. Fix the flaw, and keep a WAF in front.
 - Attacks inside form bodies, slow password guessing, guessing spread over many addresses and logins that answer 200 to a wrong password are not noticed.
+- A full address in the request line (`GET https://...`) betrays some tools, but balancers log everybody's requests that way, so Arapuca does not use it.
+- `attack_payload` leaves out text that honest applications also send, such as `[$ne]`, `|id` or `localhost` in a return address.
+- A scanner of your own that checks for forgotten files looks like `collects_lures`: put it in `allow.txt`.
 - `guessed_names` knows common folder names only.
 - A mail scanner posing as Chrome may look like `borrowed_browser`: allow yours.
 - `declared_tool` and `impossible_value` stop working when somebody edits a line.

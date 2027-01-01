@@ -11,11 +11,11 @@ from .signals import DEFAULT_LURES, DETECTORS, FETCHER, Visitor, is_script, must
 ORDER = ('clear', 'watch', 'suspicious', 'hostile')
 
 
-def weigh(evidence):
-    """Independent kinds of evidence decide, not a sum of points."""
+def weigh(evidence, trusted=False):
+    """Independent kinds of evidence decide, not a sum of points. `trusted`: forgeable evidence cannot decide alone."""
     kinds = {e.kind for e in evidence}
     strong = any(e.strong for e in evidence)
-    if any(e.decisive for e in evidence) or (strong and len(kinds) >= 2) or len(kinds) >= 3:
+    if any(e.decisive and not (trusted and e.forgeable) for e in evidence) or (strong and len(kinds) >= 2) or len(kinds) >= 3:
         return 'hostile'
     if strong or len(kinds) == 2 or any(e.notable or not e.forgeable for e in evidence):
         return 'suspicious'
@@ -34,6 +34,8 @@ def why_not_hold(verdict, evidence, visitor):
         return 'only its habits give this script away, and a badly written one can look the same'
     if all(e.forgeable for e in evidence):
         return 'a web page could have made an innocent browser do all of this'
+    if weigh(evidence, trusted=True) != 'hostile':
+        return 'a web page could have made an innocent browser do part of this'
     return ''
 
 
@@ -79,14 +81,46 @@ def handoffs(visitors):
     return list({id(c): c for c in chain.values()}.values())
 
 
-def same_tool(visitors, clients):
-    """Suspects that were refused exactly the same list. One tool, perhaps in the hands of several people."""
+def split_lists(visitors, lures):
+    """Neighbours that start together and divide one list of hidden files. Shown only: the same company may rent its addresses to others."""
+    runs = defaultdict(list)
+    for client, events in visitors.items():
+        asked = [tidy(e.path) for e in events]
+        if sum(e.refused or p in lures for e, p in zip(events, asked)) >= .8 * len(events):
+            try:
+                net = ipaddress.ip_network((client, 48 if ':' in client else 16), strict=False)
+            except ValueError:
+                continue
+            runs[net].append((min(e.when for e in events), client, asked))
+    for found in runs.values():
+        found.sort(key=lambda r: r[0])
+        groups = [[found[0]]]
+        for before, now in zip(found, found[1:]):
+            if now[0] - before[0] > 10:
+                groups.append([])
+            groups[-1].append(now)
+        for g in groups:
+            asked = [p for _, _, paths in g for p in paths]
+            if len(g) >= 3 and len(asked) >= 10 and len(set(asked)) >= .8 * len(asked) and len(set(asked) & lures) >= 3:
+                yield {client for _, client, _ in g}
+
+
+def same_tool(visitors, clients, lures=frozenset()):
+    """Suspects that tried almost the same list, answered or not. One tool, perhaps in the hands of several people."""
     lists = defaultdict(set)
     for c in clients:
-        targets = frozenset(tidy(e.path) for e in visitors[c] if e.refused)
+        targets = frozenset(p for p, refused in ((tidy(e.path), e.refused) for e in visitors[c]) if refused or p in lures)
         if len(targets) >= 5:
             lists[targets].add(c)
-    return [dict(targets=len(t), example=sorted(t)[:4], addresses=sorted(c)) for t, c in sorted(lists.items(), key=lambda x: (-len(x[1]), sorted(x[0]))) if len(c) >= 2]
+    groups = []  # [paths of the first list, paths that all share, addresses]
+    for targets, c in sorted(lists.items(), key=lambda x: (-len(x[1]), -len(x[0]), sorted(x[0]))):
+        near_one = next((g for g in groups[:300] if len(targets) >= 8 and min(len(g[0]), len(targets)) >= .8 * max(len(g[0]), len(targets)) and len(g[0] & targets) >= .8 * len(g[0] | targets)), None)
+        if near_one:
+            near_one[1] &= targets
+            near_one[2] |= c
+        else:
+            groups.append([targets, set(targets), set(c)])
+    return [dict(targets=len(shared), exact=len(shared) == len(first), example=sorted(shared)[:4], addresses=sorted(c)) for first, shared, c in sorted(groups, key=lambda g: (-len(g[2]), sorted(g[0]))) if len(c) >= 2]
 
 
 def neighbours(visitors):
@@ -113,7 +147,7 @@ def errands(diary):
             yield given[account] | users
 
 
-def campaigns(visitors, diary=()):
+def campaigns(visitors, diary=(), lures=frozenset()):
     """Addresses that are one attacker: the same session travels, one TLS handshake splits a target list, or one address takes over from another."""
     sessions, handshakes = defaultdict(set), defaultdict(set)
     for client, events in visitors.items():
@@ -125,6 +159,7 @@ def campaigns(visitors, diary=()):
     found = [('one session on many networks', c) for c in sessions.values() if len(c) >= 4 and len({network(x) for x in c}) >= 3]
     found += [('one address stopped and the next went on at once, targets never repeated', c) for c in handoffs(visitors)]
     found += [('a bait password given to one address was used by another', c) for c in errands(diary)]
+    found += [('neighbours started together and divided one list', c) for c in split_lists(visitors, lures)]
     for clients in handshakes.values():
         asked = [e.path for c in clients for e in visitors[c]]
         if len({network(c) for c in clients}) >= 10 and len(set(asked)) >= .8 * len(asked):
@@ -211,8 +246,8 @@ def hunt(lines, lures=DEFAULT_LURES, proxies=(), header='x-forwarded-for', ignor
     total = reader.lines - reader.unreadable
     report = dict(schema=1, lines=reader.lines, unreadable=reader.unreadable, visitors=len(visitors),
                   fields={k: round(fields[k] / max(1, total), 3) for k in ('status', 'tls', 'session', 'origin')},
-                  warnings=[], findings=findings, networks=networks, campaigns=campaigns(visitors, diary),
-                  same_tool=same_tool(visitors, [f['client'] for f in findings if f['verdict'] in ('suspicious', 'hostile')]))
+                  warnings=[], findings=findings, networks=networks, campaigns=campaigns(visitors, diary, lures),
+                  same_tool=same_tool(visitors, [f['client'] for f in findings if f['verdict'] in ('suspicious', 'hostile')], lures))
     inside = sum(len(ev) for c, ev in visitors.items() if not is_public(c))
     if total and inside > .9 * total:
         report['warnings'].append('Almost every request comes from an internal address. The log probably records your proxy, not the visitor: see --proxy.')

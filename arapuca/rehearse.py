@@ -137,6 +137,40 @@ def locksmith(s):
     return [me]
 
 
+def collector(s):
+    """A script with a list of hidden files, and the snare answers all of them."""
+    me, t = s.address(), s.r.randint(0, 40000)
+    for i, target in enumerate(('/.git/HEAD', '/.git/config', '/.env', '/.env.local', '/.env.bak', '/.aws/credentials')):
+        s.act(me, t + i * 2, target, 'ureq/2.12.1')
+    return [me]
+
+
+def disguised_collector(s):
+    """The same list from something that calls itself Firefox. A page could make a browser do this, so a person decides."""
+    me, t = s.address(), s.r.randint(0, 40000)
+    for i, target in enumerate(('/.env', '/.env.production', '/.env.local', '/.env.dev', '/.env.old', '/.git/config')):
+        s.act(me, t + i, target, 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:148.0) Gecko/20100101 Firefox/148.0')
+    return [me]
+
+
+def database_tester(s):
+    """Asks for one product with a quote, then two, then another sign."""
+    me, t = s.address(), s.r.randint(0, 40000)
+    for i, end in enumerate(('', '%27', '%27%27', '%22', "'||'")):
+        s.act(me, t + i, f'/item?id=5{end}', CHROME.format(142))
+    return [me]
+
+
+def splitters(s):
+    """Neighbours that divide one list and call themselves something else at every request."""
+    net, t, out = f'{s.r.randint(60, 90)}.{s.r.randint(1, 250)}', s.r.randint(0, 40000), []
+    targets = ('/.env', '/.env.bak', '/.env.old', '/.git/HEAD', '/.git/config', '/.aws/credentials', '/api/keys', '/api/config', '/api/v1/flows', '/api/v1/secrets', '/api/debug', '/api/env')
+    for i, target in enumerate(targets):
+        out.append(f'{net}.{200 + i % 2}.{10 + i % 4}')
+        s.act(out[-1], t + i * .5, target, CHROME.format(130 + i), 200 if i < 6 else 404)
+    return sorted(set(out))
+
+
 def shapeshifter(s):
     """A new address of the same IPv6 network for every request."""
     net, t, out = f'2a0f:{s.r.randint(256, 9999)}:{s.r.randint(256, 9999)}:{s.r.randint(256, 9999)}', s.r.randint(0, 40000), []
@@ -166,6 +200,16 @@ def thief(s):
     return [me]
 
 
+def typist(s):
+    """Looks for a 5'' screen in a search box that asks again at every key, and sends twenty photos at once."""
+    me, t, a = s.address(), s.r.randint(0, 40000), CHROME.format(142)
+    for i, text in enumerate(('5', "5'", "5''", "5'' ", "5'' s", "5'' sc")):
+        s.act(me, t + i * .2, f'/search?q={text}', a, origin='same-origin')
+    for i in range(20):
+        s.act(me, t + 60 + i * .02, '/photos', a, method='POST', origin='same-origin')
+    return [me]
+
+
 def crawler(s):
     """A search engine following old links."""
     me, t = s.address(), s.r.randint(0, 20000)
@@ -181,7 +225,7 @@ def link_preview(s):
     return [me]
 
 
-def public(s, people=300):
+def public(s, people=500):
     """Ordinary people."""
     out = []
     for _ in range(people):
@@ -195,8 +239,9 @@ def public(s, people=300):
 
 
 # what should happen to each character
-CAST = {loud_agent: 'held', patient_impostor: 'held', thinker: 'reported', relay: 'joined', treasure_hunter: 'noticed', patient_guesser: 'noticed', runner: 'joined', injector: 'held', locksmith: 'noticed', shapeshifter: 'gathered', neighbourhood: 'clear', thief: 'held',
-        tricked_visitor: 'free', office: 'free', home: 'free', crawler: 'clear', link_preview: 'free', public: 'clear'}
+CAST = {loud_agent: 'held', patient_impostor: 'held', thinker: 'reported', relay: 'joined', treasure_hunter: 'noticed', patient_guesser: 'noticed', runner: 'joined', injector: 'held', collector: 'held', disguised_collector: 'reported', database_tester: 'noticed', splitters: 'joined', locksmith: 'noticed', shapeshifter: 'gathered', neighbourhood: 'clear', thief: 'held',
+        tricked_visitor: 'free', office: 'free', home: 'free',
+        typist: 'clear', crawler: 'clear', link_preview: 'free', public: 'clear'}
 
 
 def rehearse(seed=1, save=None):

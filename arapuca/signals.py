@@ -34,14 +34,18 @@ DESCRIPTION = re.compile(r'(?:openapi|swagger)[\w.-]*\.(?:json|ya?ml)$|/api-docs
 INTERFACE = re.compile(r'/(?:api|rest|graphql|v\d{1,2})(?:/|$)', re.I)
 PAYLOAD = re.compile('|'.join((
     r"\.\./\.\./|/etc/(?:passwd|shadow)\b|/proc/self/environ|\bwin\.ini\b|php://(?:filter|input)|auto_prepend_file|invokefunction",  # files that are not of the site
-    r"169\.254\.169\.254|metadata\.google\.internal",  # the cloud behind the server
-    r"\$\{jndi:|\$\{(?:lower|upper|env|::-)|\{\{\d{1,6}\*\d{1,6}\}\}|\$\{\d{1,6}\*\d{1,6}\}",  # templates and Log4Shell
-    r"\bunion[\s/*]{1,12}(?:all[\s/*]{1,12})?select[\s/*]{1,12}(?:null|\d|\*|char\(|concat|0x|@@|\w{1,40}\s{0,3},|\w{1,40}[\s/*]{1,12}from\b)|'\s{0,4}(?:or|and)\s{1,4}'?\d{1,6}'?\s{0,4}=|'\s{0,4}or\s{1,4}'[^']{0,20}'\s{0,4}="
-    r"|\b(?:pg_)?sleep\(\d|\bbenchmark\(\d|waitfor\s{1,4}delay|information_schema|xp_cmdshell|\b(?:extractvalue|updatexml)\(",  # databases
-    r"<script\b|<\w{1,12}[^<>]{0,80}[\s/\"']on[a-z]{3,15}\s{0,3}=|\bjavascript:[a-z]{1,20}\(",  # another person's browser
-    r"(?:[;|`]|&&|\$\()\s{0,3}(?:cat|wget|curl|whoami|uname|bash|powershell|nc)(?:[\s)`]|$)|\$\(id\)|[?&](?:cmd|exec|command)=(?:id|whoami|uname|cat|ls|dir|wget|curl)\b",  # commands
+    r"169\.254\.169\.254|metadata\.google\.internal|100\.100\.100\.200|/latest/meta-data\b|\bgopher://|=https?://(?:0x7f|0177\.|\d{8,10}(?:[:/]|$))",  # the cloud behind the server
+    r"\$\{jndi:|\$\{(?:lower|upper|env|::-)|\{\{\d{1,6}\*\d{1,6}\}\}|[$#]\{\d{1,6}\*\d{1,6}\}|<%=\s{0,3}\d{1,6}\s{0,3}\*|\bconstructor\.constructor\(|__(?:globals|subclasses)__|<\?php\b",  # templates and Log4Shell
+    r"\bunion[\s/*]{1,12}(?:all[\s/*]{1,12})?select[\s/*]{1,12}(?:null|\d|\*|char\(|concat|0x|@@|\w{1,40}\s{0,3},|\w{1,40}[\s/*]{1,12}from\b|\w{1,40}\()|'(?:\s|/\*[^*/]{0,20}\*/){0,4}(?:or|and)(?:\s|/\*[^*/]{0,20}\*/){1,4}'?\d{1,6}'?\s{0,4}=|'\s{0,4}\|\|\s{0,4}'[^']{0,20}'\s{0,4}=|\bload_file\(|\binto\s{1,4}(?:out|dump)file\b|'\s{0,4}or\s{1,4}'[^']{0,20}'\s{0,4}="
+    r"|\b(?:pg_)?sleep\(\d|\bbenchmark\(\d|waitfor\s{1,4}delay|information_schema|xp_cmdshell|\b(?:extractvalue|updatexml)\(|(?:pass\w{0,10}|pwd|token)\[\$(?:ne|gt|regex|nin)\]|\"\$where\"\s{0,3}:",  # databases
+    r"<script\b|<\w{1,12}[^<>]{0,80}[\s/\"']on[a-z]{3,15}\s{0,3}=|\bjavascript:[a-z]{1,20}\(|\\u003c\s{0,3}(?:script|img|svg)\b|[\r\n]\s{0,3}(?:set-cookie|location|content-(?:type|length)|x-[a-z-]{1,30})\s{0,3}:",  # another person's browser
+    r"(?:[;|`]|&&|\$\()\s{0,3}(?:cat|wget|curl|whoami|uname|bash|powershell|nc)(?:[\s)`]|$)|\$\(id\)|`\s{0,3}id\s{0,3}`|=cmd\||[?&](?:cmd|exec|command)=(?:id|whoami|uname|cat|ls|dir|wget|curl)\b",  # commands
 )), re.I)
 LOGIN = re.compile(r'/(?:[\w-]{0,30}(?:login|logon|signin|sign-in)[\w-]{0,30}(?:\.\w{2,5})?|auth|authenticate|sessions?|oauth/token|token|entrar)/?$', re.I)
+QUOTES = ''' '"`|+\\();#-'''
+RACED = re.compile(r'/(?:graphql|rpc|collect|beacon|events?|logs?|metrics|telemetry|track\w{0,5}|batch|upload\w{0,3}|files?|images?|photos?)(?:/|$)', re.I)  # programs send many of these at once
+CRAWLERS = {k: re.compile(v, re.I) for k, v in dict(google=r'googlebot|google-inspectiontool|googleother', bing=r'bingbot', openai=r'gptbot|chatgpt-user|oai-searchbot', anthropic=r'claudebot|claude-user', yandex=r'yandexbot',
+                                                     baidu=r'baiduspider', apple=r'applebot', duckduckgo=r'duckduckbot', perplexity=r'perplexitybot', amazon=r'amazonbot').items()}
 IN_PATH, IN_QUERY = re.compile(r'(?<=/)\d{1,9}(?=/|$)'), re.compile(r'(?:^|[?&])(\w{0,20}(?:id|user|account|order|invoice|doc))=(\d{1,9})(?=&|$)', re.I)
 # Paths that belong to one product. Pictures, styles and scripts are left out: an old page in somebody's cache still asks for them.
 PRODUCTS = {
@@ -154,6 +158,19 @@ def lure_touched(v):
 
 
 @detector
+def collects_lures(v):
+    """One lure can be an accident, or a trick played on somebody. Five different ones are a list."""
+    recent = {}
+    for e in v.events:
+        if tidy(e.path) in v.lures:
+            recent = {k: x for k, x in recent.items() if e.when - x[0] <= 600}
+            recent[tidy(e.path)] = (e.when, is_script(e.agent))
+            if len(recent) >= 5:
+                by_script = sum(s for _, s in recent.values()) >= 5
+                return Evidence('collects_lures', 'lure', f'{len(recent)} different ones within {e.when - min(t for t, _ in recent.values()):.0f} s', strong=True, forgeable=not by_script, decisive=True)
+
+
+@detector
 def bait_used(v):
     """Used a password or token that exists only in the snare. A page can submit the login form for its visitor, but it cannot
     send a token, nor post from the snare's own page."""
@@ -175,6 +192,17 @@ def borrowed_browser(v):
     claims = [e for e in v.events if e.origin is not None and must_send_origin(e.agent)]
     if v.origin_is_reliable and len(claims) >= 10 and not any(e.origin for e in v.events):
         return Evidence('borrowed_browser', 'identity', f'{len(claims)} requests claim a modern browser and none has Sec-Fetch-Site', forgeable=False)
+
+
+@detector
+def borrowed_crawler(v):
+    """Says it is a search engine or an AI service, and also something else. Those companies do not share addresses with anybody.
+    People who test their own pages do this too, so it never counts as proof."""
+    claims = {a: {n for n, rx in CRAWLERS.items() if rx.search(a)} for a in v.agents}
+    crawlers = {n for found in claims.values() if len(found) == 1 for n in found}
+    others = {a for a, found in claims.items() if not found and is_browser(a) and not FETCHER.search(a)}
+    if len(crawlers) >= 2 or (crawlers and len(others) >= 2):
+        return Evidence('borrowed_crawler', 'identity', f'says it is {", ".join(sorted(crawlers))}' + (f' and {len(others)} browsers' if others else ''))
 
 
 @detector
@@ -299,6 +327,42 @@ def attack_payload(v):
         e, text = (by_script or hits)[0]
         return Evidence('attack_payload', 'payload', f'{e.path[:80]}: {text[:40]}' + (f', and {len(hits) - 1} more' if len(hits) > 1 else ''),
                         strong=many(hits), forgeable=not proof, notable=True, decisive=many(hits))
+
+
+@detector
+def quote_test(v):
+    """The same value with one quote, then two, then another sign: how somebody finds out whether a database reads it."""
+    tried = defaultdict(dict)
+    for e in v.events:
+        for name, value in [('', e.path.rpartition('/')[2])] + [x.partition('=')[::2] for x in e.query.split('&')[:50]]:
+            if len(value) > 300:
+                continue
+            value = unquote_plus(value)
+            base = value.rstrip(QUOTES)
+            end = value[len(base):].strip()
+            if not base or not end or len(end) > 12:
+                continue
+            key = e.path if name else e.path.rsplit('/', 1)[0], name, base, e.agent
+            tried[key] = {x: t for x, t in tried[key].items() if e.when - t <= 600}
+            tried[key][end] = e.when
+            if len(tried[key]) > 20:
+                del tried[key][min(tried[key], key=tried[key].get)]
+            ends = sorted(tried[key])
+            typing = all(b.startswith(a) for a, b in zip(ends, ends[1:]))  # a search box that asks at every key
+            if len(ends) >= 3 and not typing and sum("'" in x or '"' in x for x in ends) >= 2:
+                return Evidence('quote_test', 'payload', f'{e.path[:80]} {name[:20]}: the same value ending in {" ".join(ends)[:40]}', notable=True)
+
+
+@detector
+def races(v):
+    """Many identical orders in one second, to be served twice. Some programs do it by mistake, so it only adds to other evidence."""
+    recent = defaultdict(list)
+    for e in v.events:
+        if e.method in ('POST', 'PUT', 'PATCH') and not RACED.search(e.path):
+            key = e.method, e.path, e.query, e.agent
+            recent[key] = [t for t in recent[key] if e.when - t <= 1] + [e.when]
+            if len(recent[key]) >= 15:
+                return Evidence('races', 'race', f'{len(recent[key])} identical {e.method} {e.path[:80]} within a second')
 
 
 @detector

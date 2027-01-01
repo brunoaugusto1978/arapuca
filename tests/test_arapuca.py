@@ -12,6 +12,7 @@ import time
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import quote
 
 from arapuca import cli, edge, snare
 from arapuca.events import LogReader, moment, split_target, tidy
@@ -21,6 +22,7 @@ from arapuca.inspect_host import inspect
 from arapuca.quarantine import Quarantine
 from arapuca.rehearse import rehearse
 from arapuca.signals import DEFAULT_LURES
+from arapuca.study import WORDS, study
 
 ROOT = Path(__file__).resolve().parent.parent
 CHROME = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36'
@@ -308,6 +310,80 @@ class Detecting(unittest.TestCase):
         self.assertEqual(hunt(two + [row('/d.php', client='8.8.4.4', t=9009, status=404)])['same_tool'], [])
         broken = [row(f'/gone/{i}', client=c, t=i, status=404) for c in ('1.2.3.4', '8.8.4.4') for i in range(30)]
         self.assertEqual(hunt(broken)['same_tool'], [])  # a broken page is refused to everybody
+
+    def test_almost_the_same_list(self):
+        names = ['/.env', '/.git/head', '/.git/config'] + [f'/{x}.php' for x in 'abcdefg']
+        mine = lambda paths, client, t=0: [row(p, client=client, t=t + i, status=200 if p.startswith('/.') else 404) for i, p in enumerate(paths)]
+        r = hunt(mine(names, A) + mine(names[:-1] + ['/z.php'], '1.2.3.4', 9000))['same_tool']
+        self.assertEqual([(t['targets'], t['exact'], t['addresses']) for t in r], [(9, False, ['1.2.3.4', A])])  # answered lures count
+        self.assertEqual([t['exact'] for t in hunt(mine(names, A) + mine(names, '1.2.3.4', 9000))['same_tool']], [True])
+        self.assertEqual(hunt(mine(names, A) + mine(names[:-3] + ['/x.php', '/y.php', '/z.php'], '1.2.3.4', 9000))['same_tool'], [])
+        self.assertEqual(hunt(mine(names[:7], A) + mine(names[:6] + ['/z.php'], '1.2.3.4', 9000))['same_tool'], [])  # short lists must be equal
+
+    def test_neighbours_that_divide_a_list(self):
+        names = ['/.env', '/.env.bak', '/.git/config'] + [f'/api/{x}' for x in 'abcdefghi']
+
+        def reasons(paths=names, net='8.8.{}.7', step=1.0, n=4, lures=3, **k):
+            return [(len(c['addresses']), c['networks'], c['reasons']) for c in hunt([row(p, client=net.format(i % n), t=i * step, status=200 if i < lures else 404, **k) for i, p in enumerate(paths)])['campaigns']]
+        self.assertEqual(reasons(), [(4, 4, ['neighbours started together and divided one list'])])
+        for what, k in dict(two=dict(n=2), strangers=dict(net='8.{}.8.7'), slow=dict(step=20), same_list=dict(paths=names[:3] * 4), short=dict(paths=names[:9]), no_bait=dict(paths=[f'/gone/{i}' for i in range(12)], lures=0),
+                            people=dict(paths=names[:3] + [f'/p/{i}' for i in range(20)], lures=30)).items():
+            self.assertEqual(reasons(**k), [], what)
+        self.assertFalse(any(f['hold'] for f in hunt([row(p, client=f'8.8.{i % 4}.7', t=i) for i, p in enumerate(names)])['findings']))
+
+    def test_a_list_of_lures(self):
+        five = ('/.env', '/.env.bak', '/.git/HEAD', '/.git/config', '/.aws/credentials')
+        ask = lambda paths, step=1, **k: [row(p, t=i * step, **k) for i, p in enumerate(paths)]
+        f = finding(*ask(five, agent='ureq/2'))
+        self.assertEqual((f['verdict'], f['hold']), ('hostile', True))
+        f = finding(*ask(five))
+        self.assertEqual((f['verdict'], f['hold'], f['needs_person']), ('hostile', False, 'a web page could have made an innocent browser do all of this'))
+        mixed = ask(five[:4], agent='ureq/2') + [row(five[4], t=5)]
+        self.assertFalse(finding(*mixed)['hold'])  # one of the five may have been a trick
+        for what, rows in dict(four=ask(five[:4], agent='ureq/2'), repeated=ask(five[:1] * 9, agent='ureq/2'), one_name=ask(('/.env', '//.env', '/%2Eenv', '/x/../.env', '/.ENV'), agent='ureq/2'), slow=ask(five, step=200, agent='ureq/2')).items():
+            self.assertEqual(finding(*rows)['verdict'], 'suspicious', what)
+        at_home = [row('/', origin='none'), row('/a.css', t=1), row('/b.js', t=2)]
+        self.assertFalse(finding(*at_home, *ask(five, agent='ureq/2'))['hold'])
+
+    def test_a_borrowed_crawler(self):
+        google, gpt, bing = 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)', 'Mozilla/5.0 (compatible; ChatGPT-User/1.0)', 'Mozilla/5.0 (compatible; bingbot/2.0)'
+        said = lambda *agents, target='/': finding(*[row(target, agent=a, t=i) for i, a in enumerate(agents)])
+        self.assertEqual(said(google, gpt)['verdict'], 'watch')  # somebody who tests their own page does this
+        self.assertEqual(said(google, CHROME, CHROME.replace('142', '141'))['verdict'], 'watch')
+        f = said(google, gpt, target='/.env')
+        self.assertEqual((f['verdict'], f['hold']), ('hostile', False))
+        for what, agents in dict(one=[google], two_of_google=[google, 'GoogleOther'], bing_looks_twice=[bing, CHROME], preview=['facebookexternalhit/1.1 Facebot Twitterbot/1.0', 'WhatsApp/2'],
+                                 both_in_one=['x (like Googlebot; bingbot)', CHROME]).items():
+            self.assertEqual(said(*agents)['verdict'], 'clear', what)
+
+    def test_quotes_that_ask_the_database(self):
+        ask = lambda *ends, path='/item?id=5', **k: finding(*[row(path + e, t=i, **k) for i, e in enumerate(ends)])
+        f = ask('', '%27', '%27%27', '%22')
+        self.assertEqual((f['verdict'], f['hold'], f['evidence'][0]['signal']), ('suspicious', False, 'quote_test'))
+        self.assertEqual(ask("'", "''", '"', path='/item/5')['verdict'], 'suspicious')
+        for what, ends in dict(typing=("'", "''", "'' ", "'' -", "'' - "), two=("'", "''"), names=("'neil", "'brien", "'connor"), no_quote=('-', '--', ';', '#'), one_quote=("'", '-', ')'), one_value=("'",) * 9).items():
+            self.assertEqual(ask(*ends)['verdict'], 'clear', what)
+        self.assertEqual(finding(*[row(f'/s?q={w}{e}', t=i) for i, (w, e) in enumerate((('a', "'"), ('b', "''"), ('c', '"')))])['verdict'], 'clear')  # three searches, not one value
+        self.assertEqual(finding(*[row('/item?id=5' + e, t=i * 400) for i, e in enumerate(("'", "''", '"'))])['verdict'], 'clear')
+        self.assertEqual(finding(row('*', status=400), row('/?' + '&' * 999))['verdict'], 'clear')
+
+    def test_the_same_order_many_times(self):
+        many = lambda n=15, step=.01, path='/coupon', method='POST', start=0: [row(path, t=start + i * step, method=method) for i in range(n)]
+        self.assertEqual(finding(*many())['verdict'], 'watch')
+        for what, rows in dict(few=many(14), slow=many(step=.2), reads=many(method='GET'), queries=many(path='/graphql'), photos=many(path='/v1/photos')).items():
+            self.assertEqual(finding(*rows)['verdict'], 'clear', what)
+
+    def test_more_attacks_and_what_looks_like_them(self):
+        for text in ('<%= 7*7 %>', '#{7*7}', "{{constructor.constructor('x')()}}", "'/**/OR/**/1=1", "' || '1'=='1", "-1 UNION SELECT user(),2", "LOAD_FILE('/x')", 'http://100.100.100.200/', 'gopher://127.0.0.1:6379/_x',
+                     'http://2130706433/', 'http://0177.0.0.1/', 'x\r\nSet-Cookie: a=1', '\\u003cscript', "=cmd|' /C calc'!A0", '`id`', '<?php x', "a into outfile '/x'"):
+            self.assertIn('attack_payload', signals(row('/s?q=' + quote(text))), text)
+        for path in ('/login?password[$ne]=1', '/s?q={"$where":"1"}'):
+            self.assertIn('attack_payload', signals(row(path)), path)
+        for text in ('7*7', 'C#{7}', 'rock || roll', "rock 'n' roll || jazz", 'union select committee', 'load file (x)', 'http://localhost:3000/callback', 'http://127.0.0.1:53121/', 'https://example.com/12345678/', 'gopher tortoise',
+                     'set-cookie header', 'first line\r\nsecond line', 'name;id', 'name|id', 'php tutorial', 'turn into file', "women's or men's", "it's 5 or 6", 'the latest meta data'):
+            self.assertNotIn('attack_payload', signals(row('/s?q=' + quote(text))), text)
+        for path in ('/items?price[$gt]=5', '/api/x?filters[email][$ne]=a', '/api/x?where={"name":{"$ne":null}}', '/oauth?redirect_uri=http://127.0.0.1:8123/cb'):
+            self.assertEqual(finding(row(path))['verdict'], 'clear', path)
 
     def test_a_feed_never_decides(self):
         self.assertIn('reported_address', signals(row(), reported=['8.8.0.0/16', 'not an address']))
@@ -632,6 +708,70 @@ class Baiting(Folder):
 
     def test_sigma(self):
         self.assertIn(self.scene.secret(A)['account'][:-8], snare.sigma(self.scene))
+
+
+class Studying(Folder):
+    def study(self, rows, who=A, language='en', diary=(), **k):
+        return study([rows] if isinstance(rows[0], str) else rows, who, DEFAULT_LURES, diary=diary, language=language, **k)
+
+    def test_what_it_did_in_order(self):
+        rows = [row('/', t=0), row('/.env', t=1), row('/wp-login.php', t=2, status=404), row('/x.php', t=3, status=404), row('/login', t=4, method='POST', status=401), row('/api/a', t=5),
+                row("/s?q=1'+or+1=1", t=900), row('/gone', t=901, status=404)]
+        text = self.study(rows)
+        places = [text.index(x) for x in ('read what the site publishes, 1x: `/`', 'looked for files with secrets, 1x', 'tried parts of WordPress, 1x', 'programs that may have been left behind, 1x', 'tried to log in, 1x', 'explored the API, 1x',
+                                          '*Pause of 15 min*', 'sent attack text in the address, 1x', 'names that do not exist, 1x', 'T1190')]
+        self.assertEqual(places, sorted(places))
+        self.assertIn('8 requests in 15 min', text)
+        self.assertIn('4 served, 4 refused', text)
+        for language in ('en', 'pt'):
+            self.assertEqual(WORDS[language].keys(), WORDS['en'].keys())
+            self.assertIn('T1595.002', self.study(rows, language=language, full=True))
+        self.assertIn('## Every request', self.study(rows, full=True))
+
+    def test_who_passed_the_password_on(self):
+        entry = lambda client, t, **k: dict(when=NOON + t, client=client, method='GET', target='/.env', status=200, agent='curl/8', **k)
+        new, old = 'x-sync-12345678', 'x-sync-12345'
+        rows = [row('/.env', client=c, t=t, agent='curl/8') for c, t in ((A, 0), ('9.9.9.9', 1))]
+        for account, want, never in ((new, 'Given before to: 9.9.9.9.', '7.7.7.7'), (old, 'Everybody was given this old password', '7.7.7.7')):
+            diary = [entry('9.9.9.9', 1, given=account), entry('7.7.7.7', 5000, given=account), entry('5.5.5.5', 90, used=account, via='token')] + [entry('6.6.6.6', 2, given=account)] * (account == old)
+            text = self.study(rows, '5.5.5.5', diary=diary)  # known only to the snare
+            self.assertIn(want, text)
+            self.assertNotIn(never, text.split('## Is it alone?')[0])  # given later: cannot have passed it on
+        text = self.study(rows, diary=[entry(A, 0, given=new), entry(A, 60, used=new, via='token')])
+        self.assertIn('USED a bait password at 2026-01-01 12:01:00**, 60 s later', text)
+        text = self.study(rows, diary=[entry(A, 0, used=new, via='token'), entry(A, 50, used=new, via='token'), entry(A, 60, given=new)])
+        self.assertIn('12:00:00**, which this address had not been given before', text)  # the first use counts, and it came before the gift
+        self.assertIn('Did not use it', self.study(rows, diary=[entry(A, 0, given=new)]))
+        self.assertIn('Was given no bait', self.study(rows))
+
+    def test_nothing_private_is_published(self):
+        rows = [row(p, client=c, t=i, status=404) for c in (A, '9.9.9.9') for i, p in enumerate(f'/{x}.php' for x in 'abcdef')] + [row(f'/?from={A}&u=x-sync-12345678', t=9)]
+        diary = [dict(when=NOON, client='9.9.9.9', method='GET', target='/.env', status=200, agent='', given='x-sync-12345678'), dict(when=NOON + 9, client=A, method='GET', target='/', status=200, agent='', used='x-sync-12345678', via='form')]
+        text = self.study(rows, diary=diary, full=True, publish=True)
+        for secret in (A, '9.9.9.9', 'x-sync'):
+            self.assertIn(secret, self.study(rows, diary=diary, full=True))
+            self.assertNotIn(secret, text)
+
+    def test_what_the_attacker_writes_is_harmless(self):
+        text = self.study([row('/a`|<b>[x](http://evil)\x1b[31m', agent='\x1b]0;x\x07`|<script>')], full=True)
+        for bad in ('\x1b', '\x07', '<b>', '<script>', '[x]('):
+            self.assertNotIn(bad, text)
+
+    def test_one_request_in_two_logs_counts_once(self):
+        rows = [row('/.env', t=i * 60) for i in range(3)]
+        self.assertIn(': 3 requests', self.study([rows, [row('/.env', t=i * 60 + 2) for i in range(3)]]))
+        self.assertIn(': 6 requests', self.study(rows + [row('/.env', t=i * 60 + 2) for i in range(3)]))  # one log: really six
+        self.assertIn(': 6 requests', self.study([[row('/x', t=900)], rows + [row('/.env', t=1), row('/.env', t=2)]]))
+        self.assertIn(': 5 requests', self.study([rows, [row('/.env', t=0), row('/.env', t=1), row('/.env', t=300)]]))
+
+    def test_the_command(self):
+        log = self.dir / 'log'
+        log.write_text(row(BOTH, agent='curl/8') + '\n' + row('/', client='1.1.1.1') + '\n')
+        code, out, _ = command('study', log)
+        self.assertEqual((code, A in out, '1.1.1.1' in out.replace('1 worth', '')), (0, True, False))
+        self.assertIn('hostil', command('study', log, '--who', A, '--language', 'pt')[1])
+        self.assertEqual(command('study', log, '--who', '3.3.3.3')[0], 4)
+        self.assertEqual(command('study', log, '--diary', self.dir / 'none')[0], 4)
 
 
 class Edge(unittest.TestCase):

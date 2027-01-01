@@ -166,10 +166,10 @@ def trace(diary, account):
 
 
 class Snare:
-    def __init__(self, scene, diary, proxies=(), delay=(.05, .3), patience=150, slots=200):
-        self.scene, self.diary, self.delay, self.patience, self.slots = scene, diary, delay, patience, slots
+    def __init__(self, scene, diary, proxies=(), delay=(.05, .3), slots=200):
+        self.scene, self.diary, self.delay, self.slots = scene, diary, delay, slots
         self.proxies = [ipaddress.ip_network(p, strict=False) for p in proxies]
-        self.visits, self.sessions, self.open, self.dripping = {}, set(), 0, 0
+        self.sessions, self.open = set(), 0
 
     async def serve(self, host='127.0.0.1', port=8099):
         return await asyncio.start_server(self.connection, host, port, limit=HEAD)
@@ -204,9 +204,6 @@ class Snare:
             return False
         body = await asyncio.wait_for(reader.readexactly(length), 30) if length else b''
         client = self.visitor(writer.get_extra_info('peername')[0], headers.get('x-forwarded-for', ''))
-        if len(self.visits) > 50000:
-            self.visits.clear()
-        self.visits[client] = self.visits.get(client, 0) + 1
         path, query = split_target(target)
         status, text, kind, extra, notes = self.answer(method, tidy(path), headers, body, client)
         if 'used' not in notes:
@@ -217,7 +214,7 @@ class Snare:
                          status=status, agent=headers.get('user-agent', '')[:300], sec_fetch_site=headers.get('sec-fetch-site', ''), bytes=len(body), **notes)
         await asyncio.sleep(random.uniform(*self.delay))
         keep = version == 'HTTP/1.1' and headers.get('connection', '').lower() != 'close'
-        await self.send(writer, method, status, text, kind, extra, keep, self.visits[client] > self.patience)
+        await self.send(writer, method, status, text, kind, extra, keep)
         return keep
 
     def visitor(self, peer, forwarded):
@@ -228,25 +225,14 @@ class Snare:
             pass
         return peer
 
-    async def send(self, writer, method, status, text, kind, extra, keep, slow=False):
+    async def send(self, writer, method, status, text, kind, extra, keep):
         data = text.encode()
         lines = [f'HTTP/1.1 {status} {REASONS[status]}', 'Server: nginx', time.strftime('Date: %a, %d %b %Y %H:%M:%S GMT', time.gmtime()), f'Content-Type: {kind}',
                  f'Content-Length: {len(data)}', f'Connection: {"keep-alive" if keep else "close"}', *(f'{k}: {v}' for k, v in extra.items())]
         writer.write(('\r\n'.join(lines) + '\r\n\r\n').encode('latin-1', 'replace'))
         if method == 'HEAD':
             data = b''
-        if slow and data and self.dripping < 16:  # wastes the visitor's time, with a ceiling on ours
-            self.dripping += 1
-            try:
-                step = len(data) // 8 + 1
-                for i in range(0, len(data), step):
-                    writer.write(data[i:i + step])
-                    await writer.drain()
-                    await asyncio.sleep(random.uniform(.4, 1.2))
-            finally:
-                self.dripping -= 1
-        else:
-            writer.write(data)
+        writer.write(data)
         await asyncio.wait_for(writer.drain(), 30)
 
     def answer(self, method, path, headers, body, visitor):

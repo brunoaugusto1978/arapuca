@@ -1,5 +1,18 @@
 # Changes
 
+## 1.1.0 (2027-01-01)
+
+Learned from the first strangers that took the bait, and from reading the source of an attack tool.
+
+- New command `study`: a report about one attacker, in English or Portuguese, with a version to publish.
+- New signal `collects_lures`: five different lures in ten minutes are **hostile**, and a script that does it can be held. One took eight lures in twelve seconds and was only suspicious, because the snare answers and nothing looked refused.
+- New signals `quote_test`, `borrowed_crawler` and `races`. The last two only add to other evidence.
+- `[CAMPAIGN]` joins neighbours that divide one list of hidden files.
+- `[SAME TOOL]` accepts lists that are almost the same, and counts the lures that the snare answered.
+- `attack_payload` knows more: disguised addresses, line breaks that add headers, comments inside SQL, other templates.
+- The snare no longer slows down for insistent visitors. That slowness told them it was a trap.
+- `rehearse` has five more characters.
+
 ## 1.0.7 (2027-01-01)
 
 The bait tells who took it.
