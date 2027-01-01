@@ -90,7 +90,7 @@ python3 -m arapuca hunt access.log --diary snare.jsonl --json > report.json
 
 With `--diary`, whoever sent a bait password or token, to any page and in any field, is hostile and may be held, unless other people share the address. Put in `allow.txt` whoever tests the bait for you.
 
-Run it on a machine with no route to production. The first start creates `snare.key`, and the whole site is derived from it: keep it private and keep it safe. Secrets change weekly and are recognised for twelve weeks.
+Run it on a machine with no route to production. The first start creates `snare.key`, and the whole site is derived from it: keep it private and keep it safe. Every small network is given its own secrets, and they change weekly. Each secret carries the mark of who took it, so it is recognised for as long as you keep `snare.key`. When a password given to one address is used by another, `hunt --diary` shows both as `[CAMPAIGN]`. Secrets given by versions before 1.0.7 were the same for everybody and are recognised for twelve weeks.
 
 The diary records names of fields, never their values, because the visitor may be a real person.
 
@@ -106,6 +106,8 @@ Also `apache`, `haproxy`, `caddy`, `lighttpd` and `traefik`. Each file says wher
 ```bash
 python3 deploy/try_edge.py nginx /usr/sbin/nginx
 ```
+
+The bait says that its secrets work in `/api/v1`. These files send only the lures to the snare, so that path stays with your application, which refuses the false token. If your application has no `/api/v1`, send it to the snare too, and whoever tries the token is caught there.
 
 ## hold and release
 

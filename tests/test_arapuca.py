@@ -518,7 +518,7 @@ class Baiting(Folder):
         self.assertEqual((who[A]['given'], who['9.9.9.9']['used']), (2, 1))
 
     def test_from_the_snare_to_the_hunt(self):
-        token, log, key = self.scene.secret()['token'], self.dir / 'log', self.scene.secret()
+        token, log, key = self.scene.secret(A)['token'], self.dir / 'log', self.scene.secret('1.2.3.4')
         log.write_text(row(client='9.9.9.9') + '\n')
         self.get('/api/v1/orders', X_Api_Key=token)
         self.ask(('POST', '/login', {'X-Forwarded-For': '1.2.3.4', 'User-Agent': CHROME, 'Sec-Fetch-Site': 'cross-site'}, f'user={key["account"]}&password={key["password"]}'.encode()))
@@ -528,26 +528,66 @@ class Baiting(Folder):
         self.assertIn('bait_used', command('hunt', log, '--diary', self.dir / 'd')[1])
         self.assertEqual(command('hunt', log, '--diary', self.dir / 'wrong name')[0], 4)
 
-    def test_nothing_to_compare_and_nothing_public(self):
+    def test_neighbours_see_no_difference_and_nothing_is_public(self):
         for p in ('/.env', '/.git/config', '/backup', '/login', self.scene.bundle + '.map'):
-            self.assertEqual(self.get(p)[2], self.get(p, X_Forwarded_For='9.9.9.9')[2], p)
-        self.assertNotEqual(snare.Scene(b'other').secret(), self.scene.secret())
+            self.assertEqual(self.get(p)[2], self.get(p, X_Forwarded_For='8.8.8.200')[2], p)
+        self.assertEqual(self.get('/.env', X_Forwarded_For='2a00:1:2:3::1')[2], self.get('/.env', X_Forwarded_For='2a00:1:2:3:9::9')[2])
+        self.assertNotEqual(snare.Scene(b'other').secret(A), self.scene.secret(A))
         self.assertGreater(len({snare.Scene(str(i).encode()).company for i in range(30)}), 20)
 
     def test_old_bait_is_still_recognised(self):
-        old = self.scene.secret()
+        old = self.scene.secret(A)
         self.now += 5 * snare.WEEK
-        self.assertNotEqual(self.scene.secret(), old)
-        self.assertEqual(self.scene.recognise(token=old['token']), old['account'])
-        self.now += 20 * snare.WEEK
-        self.assertEqual(self.scene.recognise(token=old['token']), '')
+        self.assertNotEqual(self.scene.secret(A), old)
+        self.now += 95 * snare.WEEK
+        self.assertEqual(self.scene.recognise(token=old['token']), old['account'])  # there is no list that could forget
+
+    def test_bait_of_older_versions_is_still_recognised(self):
+        old = self.scene.shared(self.scene.week())
+        self.assertEqual(self.scene.recognise(old['account'], old['password']), old['account'])
+        for weeks, known in ((11, True), (1, False)):
+            self.now += weeks * snare.WEEK
+            self.assertEqual((self.scene.recognise(old['account'], old['password']), self.scene.recognise(token=old['token'])), (old['account'] if known else '',) * 2)
+            self.assertEqual(self.scene.carried('/?x=' + old['password'], {}, b''), (old['account'], 'form') if known else ('', ''))
+            self.assertEqual(self.scene.carried('/', {}, b'x=' + old['token'].encode()), (old['account'], 'form') if known else ('', ''))
+            self.assertEqual(self.scene.is_bait_account(old['account']), known)
+
+    def test_every_secret_tells_who_took_it(self):
+        people = [f'8.{i}.{j}.1' for i in range(4) for j in range(50)]
+        made = [self.scene.secret(p) for p in people]
+        for kind in ('account', 'password', 'token'):
+            self.assertEqual(len({m[kind] for m in made}), 200, kind)
+        for m in made[:20]:
+            self.assertEqual((self.scene.recognise(m['account'], m['password']), self.scene.recognise(token=m['token'])), (m['account'],) * 2)
+            mark = m['account'][-8:]  # nothing in the three may look related
+            self.assertFalse(mark in m['password'] or mark in m['token'] or m['password'][:8] in m['token'])
+            self.assertEqual(self.scene.carried('/', {}, f'abc{m["password"]}'.encode()), (m['account'], 'form'))
+            self.assertEqual(self.scene.carried('/?q=' + ''.join(f'%{ord(c):02x}' for c in m['password']), {}, b''), (m['account'], 'form'))
+        a, b = made[:2]
+        self.assertEqual(self.scene.recognise(a['account'], b['password']), '')
+        for wrong in (a['password'][:-1] + ('0' if a['password'][-1] != '0' else '1'), a['password'][1:], 'f' * 20, '', 'x' * 20):
+            self.assertEqual(self.scene.recognise(a['account'], wrong), '', wrong)
+        self.assertEqual(snare.Scene(b'other').recognise(token=a['token']), '')
+        self.assertEqual((self.scene.is_bait_account(a['account']), self.scene.is_bait_account('admin'), self.scene.is_bait_account(a['account'] + '0')), (True, False, False))
+
+    def test_the_password_that_travels(self):
+        env = dict(x.split('=', 1) for x in self.get('/.env')[2].split())
+        self.assertEqual((env['API_BASE'], self.get(env['API_DOCS'])[0], self.get(env['API_BASE'] + '/status')[0]), ('/api/v1', 200, 200))  # the clue leads somewhere
+        self.get(env['API_BASE'] + '/orders', Authorization='Bearer ' + env['API_TOKEN'], X_Forwarded_For='9.9.9.9')
+        for source in (list(self.diary.read()), self.diary.read()):
+            r = hunt([row(client='1.1.1.1')], diary=source)
+            self.assertEqual([(c['addresses'], c['reasons']) for c in r['campaigns']], [([A, '9.9.9.9'], ['a bait password given to one address was used by another'])])
+            self.assertEqual([(f['client'], f['hold']) for f in r['findings'] if f['verdict'] == 'hostile'], [('9.9.9.9', True)])  # the other one only took it
+        self.get('/.env', X_Forwarded_For='7.7.7.7')
+        both = [dict(e, used='same') if 'used' in e else dict(e, given='same') if 'given' in e else e for e in self.diary.read()]
+        self.assertEqual(hunt([row(client='1.1.1.1')], diary=both)['campaigns'], [])  # bait that everybody was given points at nobody
 
     def test_no_submitted_value_is_ever_written(self):
         bodies = (b'email=ana%40corp.test&password=S3gredo', b'{"username":"ana","password":"S3gredo"}', b'{"user":{"senha":"S3gredo"}}', b'S3gredo', b'S3gredo=1&ana@corp.test=2', b'username=ana&password=S3gredo',
                   b'--x\r\nContent-Disposition: form-data; name="p"\r\n\r\nS3gredo\r\n--x--')
         self.ask(*(('POST', '/login', {}, b) for b in bodies[:4] + bodies[5:]), ('GET', '/login?email=ana@corp.test&senha=S3gredo', {'Authorization': 'Bearer S3gredo', 'Cookie': 'sid=S3gredo'}, b''))
-        self.ask(('POST', '/login', {}, f'username={self.scene.secret()["account"]}&password=S3gredo'.encode()))
-        self.assertEqual(self.last()['tried'], self.scene.secret()['account'])
+        self.ask(('POST', '/login', {}, f'username={self.scene.secret(A)["account"]}&password=S3gredo'.encode()))
+        self.assertEqual(self.last()['tried'], self.scene.secret(A)['account'])
         text = self.diary.file.read_text()
         self.assertEqual(len(text.splitlines()), 8)
         for secret in ('S3gredo', 'corp.test', '"ana"'):
@@ -555,7 +595,7 @@ class Baiting(Folder):
         self.assertEqual(self.diary.file.stat().st_mode & 0o077, 0)
 
     def test_the_bait_is_recognised_wherever_it_is_sent(self):
-        s = self.scene.secret()
+        s = self.scene.secret(A)
         pair = base64.b64encode(f'{s["account"]}:{s["password"]}'.encode()).decode()
         for request, how in ((('POST', '/api/v1/status', {}, json.dumps(dict(user=dict(name='x', secret=s['password']))).encode()), 'form'),  # a language model did this
                              (('GET', '/nothing/here', {'Authorization': f'Basic {pair}'}, b''), 'token'), (('GET', '/', {'Authorization': s['token']}, b''), 'token'),
@@ -591,7 +631,7 @@ class Baiting(Folder):
         self.assertLess(d.file.stat().st_size + Path(f'{d.file}.old').stat().st_size, 2300)
 
     def test_sigma(self):
-        self.assertIn(self.scene.secret()['account'][:-5], snare.sigma(self.scene))
+        self.assertIn(self.scene.secret(A)['account'][:-8], snare.sigma(self.scene))
 
 
 class Edge(unittest.TestCase):
@@ -610,9 +650,9 @@ class Edge(unittest.TestCase):
         for p in DEFAULT_LURES:
             self.assertRegex(p, edge.LURES)
             for spelling in (p, p.upper(), '/' + p):
-                status, text, _, _, notes = s.answer('GET', tidy(spelling), {}, b'')
+                status, text, _, _, notes = s.answer('GET', tidy(spelling), {}, b'', A)
                 self.assertEqual((status, 'bait' in notes), (200, True), spelling)
-                self.assertEqual(scene.secret()['password'] in text, 'given' in notes, spelling)
+                self.assertEqual(scene.secret(A)['password'] in text, 'given' in notes, spelling)
                 self.assertEqual('given' in notes, p != '/.git/HEAD', spelling)
         for p in ('/.env.example.txt', '/.git/HEADER', '/.envrc', '/x/.git/HEAD'):
             self.assertNotRegex(p, edge.LURES)

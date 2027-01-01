@@ -1,5 +1,13 @@
 # Changes
 
+## 1.0.7 (2027-01-01)
+
+The bait tells who took it.
+
+- Every small network is given its own bait secrets, so one that comes back tells who took it. Nothing has to be stored: the secret itself carries the mark. Secrets given by earlier versions are still recognised.
+- `hunt --diary` joins the address that took a password and the one that used it.
+- The bait says where its secrets work, with the path of the false API. Without it, real visitors took the secrets and had nowhere to use them.
+
 ## 1.0.6 (2026-12-29)
 
 Attacks are attacks, whoever is behind them.

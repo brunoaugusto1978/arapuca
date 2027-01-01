@@ -37,6 +37,14 @@ class Event:
         return self.status in (400, 401, 403, 404, 405, 422, 429)
 
 
+def near(client):
+    """The small network around an address. Somebody who splits the work between neighbours is still one visitor."""
+    try:
+        return str(ipaddress.ip_network((client, 64 if ':' in client else 24), strict=False))
+    except ValueError:
+        return client
+
+
 def tidy(path):
     """Canonical spelling, so that //.env, /%2Eenv and /x/../.env are one path."""
     for _ in range(3):

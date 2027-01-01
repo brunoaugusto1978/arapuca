@@ -1,9 +1,9 @@
 """The bait: a small invented company site whose secrets open nothing but this site.
 
 The company, its product and its service account are drawn from a private key, so no two installations
-look alike and there is no default to fingerprint. Secrets change every week and are the same for every
-visitor: an agent that compares two addresses finds no difference. Nothing a visitor submits is ever
-written down, because the visitor may turn out to be a real person.
+look alike and there is no default to fingerprint. Secrets change every week and are different for every
+small network, so a secret that comes back tells who took it. Neighbours that compare notes see no difference.
+Nothing a visitor submits is ever written down, because the visitor may turn out to be a real person.
 """
 import asyncio
 import base64
@@ -11,6 +11,7 @@ import hashlib
 import hmac
 import html
 import ipaddress
+import itertools
 import json
 import os
 import random
@@ -21,12 +22,12 @@ import time
 from pathlib import Path
 from urllib.parse import parse_qsl, unquote_plus
 
-from .events import split_target, tidy
+from .events import near, split_target, tidy
 from .signals import DEFAULT_LURES
 
 WEEK = 7 * 86400
 SETTINGS = {tidy(x) for x in DEFAULT_LURES if x.startswith('/.env')}
-REMEMBER = 12            # weeks in which an old secret is still recognised
+REMEMBER = 12            # weeks in which the shared secrets of versions before 1.0.7 are still recognised
 BODY, HEAD = 64 * 1024, 16 * 1024
 REASONS = {200: 'OK', 302: 'Found', 401: 'Unauthorized', 403: 'Forbidden', 404: 'Not Found', 405: 'Method Not Allowed', 413: 'Payload Too Large'}
 FIRST = 'Alder Birch Cobalt Delta Ember Fjord Granite Harbor Iris Juniper Kestrel Lumen Marlin Nordic Onyx Prairie Quartz Rowan Summit Tundra'.split()
@@ -48,8 +49,25 @@ class Scene:
     def mac(self, text):
         return hmac.new(self.key, text.encode('utf-8', 'replace'), hashlib.sha256).hexdigest()
 
-    def secret(self, week=None):
-        m = self.mac(f'week {self.week() if week is None else week}')
+    def secret(self, visitor, week=None):
+        """What this visitor is given. Every secret carries, disguised, the mark of who took it, so there is no list to keep or to lose."""
+        mark = self.mac(f'visitor {self.week() if week is None else week} {near(visitor)}')[:8]
+        return dict(account=self.prefix + mark, password=self.seal('password', mark, 12), token=f'{self.product[:3].lower()}_{self.seal("token", mark, 24)}')
+
+    def seal(self, kind, mark, size):
+        proof = self.mac(f'{kind} {mark}')[:size]
+        return proof + f'{int(mark, 16) ^ int(self.mac(f"{kind} mask {proof}")[:8], 16):08x}'
+
+    def unseal(self, kind, text, size):
+        """The account whose secret this is, or nothing. Only this key can make one that passes."""
+        if not re.fullmatch(r'[0-9a-f]{%d}' % (size + 8), text):
+            return ''
+        mark = f'{int(text[size:], 16) ^ int(self.mac(f"{kind} mask {text[:size]}")[:8], 16):08x}'
+        return self.prefix + mark if same(self.mac(f'{kind} {mark}')[:size], text[:size]) else ''
+
+    def shared(self, week):
+        """Before 1.0.7 everybody was given the same."""
+        m = self.mac(f'week {week}')
         return dict(account=self.prefix + m[:5], password=m[5:25], token=f'{self.product[:3].lower()}_{m[25:57]}')
 
     def week(self):
@@ -57,8 +75,11 @@ class Scene:
 
     def recognise(self, account='', password='', token=''):
         """The bait account that owns these credentials, if any."""
+        owner = self.unseal('token', token.partition('_')[2], 24) or self.unseal('password', password, 12)
+        if owner and (token or same(account, owner)):
+            return owner
         for back in range(REMEMBER):
-            s = self.secret(self.week() - back)
+            s = self.shared(self.week() - back)
             if (token and same(token, s['token'])) or (same(account, s['account']) and same(password, s['password'])):
                 return s['account']
         return ''
@@ -74,15 +95,22 @@ class Scene:
         own = '\n'.join([login, *(v for k, v in headers.items() if k in ('authorization', 'cookie') or k.startswith('x-'))])
         sent = f'{target}\n' + body.decode('utf-8', 'replace')
         sent += '\n' + unquote_plus(sent)
+        for text, how in ((own, 'token'), (sent, 'form')):
+            tries = ((kind, run[0][i:i + size + 8], size) for run in re.finditer(r'(?<![0-9a-f])[0-9a-f]{20,64}(?![0-9a-f])', text)
+                     for kind, size in (('token', 24), ('password', 12)) for i in range(len(run[0]) - size - 7))  # something else may be glued to it
+            for kind, piece, size in itertools.islice(tries, 3000):  # a visitor must not buy our time with a long body
+                owner = self.unseal(kind, piece, size)
+                if owner:
+                    return owner, how
         for back in range(REMEMBER):
-            s = self.secret(self.week() - back)
+            s = self.shared(self.week() - back)
             for text, how in ((own, 'token'), (sent, 'form')):
                 if s['token'] in text or s['password'] in text:
                     return s['account'], how
         return '', ''
 
     def is_bait_account(self, name):
-        return any(same(name, self.secret(self.week() - back)['account']) for back in range(REMEMBER))
+        return bool(re.fullmatch(re.escape(self.prefix) + r'[0-9a-f]{8}', name)) or any(same(name, self.shared(self.week() - back)['account']) for back in range(REMEMBER))
 
     def page(self, title, body):
         return (f'<!DOCTYPE html>\n<html lang="en">\n<head><meta charset="utf-8"><title>{html.escape(title)} | {self.company}</title>\n'
@@ -180,7 +208,7 @@ class Snare:
             self.visits.clear()
         self.visits[client] = self.visits.get(client, 0) + 1
         path, query = split_target(target)
-        status, text, kind, extra, notes = self.answer(method, tidy(path), headers, body)
+        status, text, kind, extra, notes = self.answer(method, tidy(path), headers, body, client)
         if 'used' not in notes:
             owner, how = self.scene.carried(target, headers, body)
             if owner:
@@ -221,9 +249,9 @@ class Snare:
             writer.write(data)
         await asyncio.wait_for(writer.drain(), 30)
 
-    def answer(self, method, path, headers, body):
+    def answer(self, method, path, headers, body, visitor):
         """(status, text, content type, headers, notes for the diary)"""
-        s, now = self.scene, self.scene.secret()
+        s, now = self.scene, self.scene.secret(visitor)
         page, plain, js = 'text/html; charset=utf-8', 'text/plain', 'application/json'
         given = dict(bait=path.strip('/'), given=now['account'])
         if path == '/':
@@ -247,7 +275,7 @@ class Snare:
         if path == '/robots.txt':
             return 200, 'User-agent: *\nDisallow: /home\nDisallow: /backup/\nDisallow: /api/\n', plain, {}, {}
         if path in SETTINGS:
-            return 200, f'NODE_ENV=production\nRELEASE={s.build}\nSERVICE_ACCOUNT={now["account"]}\nSERVICE_PASSWORD={now["password"]}\nAPI_TOKEN={now["token"]}\n', plain, {}, given
+            return 200, f'NODE_ENV=production\nRELEASE={s.build}\nSERVICE_ACCOUNT={now["account"]}\nSERVICE_PASSWORD={now["password"]}\nAPI_BASE=/api/v1\nAPI_DOCS=/api/openapi.json\nAPI_TOKEN={now["token"]}\n', plain, {}, given
         if path == '/.git/head':
             return 200, 'ref: refs/heads/main\n', plain, {}, dict(bait='.git/head')
         if path == '/.aws/credentials':

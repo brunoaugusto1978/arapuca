@@ -90,7 +90,7 @@ python3 -m arapuca hunt access.log --diary snare.jsonl --json > report.json
 
 Com `--diary`, quem enviou uma senha ou um token da isca, em qualquer página e em qualquer campo, é hostil e pode ser isolado, a não ser que outras pessoas dividam o endereço. Ponha no `allow.txt` quem testa a isca para você.
 
-Rode em uma máquina sem rota para a produção. A primeira execução cria o `snare.key`, e o site inteiro deriva dele: mantenha em segredo e com cópia. Os segredos mudam toda semana e são reconhecidos por doze semanas.
+Rode em uma máquina sem rota para a produção. A primeira execução cria o `snare.key`, e o site inteiro deriva dele: mantenha em segredo e com cópia. Cada pequena rede recebe os próprios segredos, que mudam toda semana. Cada segredo leva a marca de quem o levou, então é reconhecido enquanto você guardar o `snare.key`. Quando uma senha entregue a um endereço é usada por outro, o `hunt --diary` mostra os dois como `[CAMPAIGN]`. Os segredos das versões anteriores à 1.0.7 eram iguais para todos e são reconhecidos por doze semanas.
 
 O diário registra nomes de campos, nunca os valores, porque o visitante pode ser uma pessoa real.
 
@@ -106,6 +106,8 @@ Também `apache`, `haproxy`, `caddy`, `lighttpd` e `traefik`. Cada arquivo diz o
 ```bash
 python3 deploy/try_edge.py nginx /usr/sbin/nginx
 ```
+
+A isca diz que os segredos servem em `/api/v1`. Estes arquivos mandam só as iscas para o `snare`, então esse caminho continua com a sua aplicação, que recusa o token falso. Se a sua aplicação não tem `/api/v1`, mande-o também para o `snare`: quem tentar o token é pego ali.
 
 ## hold e release
 

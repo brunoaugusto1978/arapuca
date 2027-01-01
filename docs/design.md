@@ -35,8 +35,9 @@ SQLite holds the state, so a change happens completely or not at all, two runs c
 ## The snare
 
 - Company, product, account names and paths come from a private key. There is no default installation to recognise.
-- All visitors see the same secrets, so comparing two addresses reveals nothing. The price: a secret used elsewhere points to everybody who read it that week, not to one address.
-- Old secrets are recomputed from the key, not stored.
+- Every small network (IPv4 /24, IPv6 /64) is given its own secrets each week, so one used elsewhere points to who took it. Neighbours see the same. The price: whoever compares two distant networks sees a difference. Until 1.0.6 everybody was given the same.
+- No list of secrets is stored. Each one carries its owner's mark, disguised, and only the key can read it or make another.
+- The bait names paths, never an address, so it does not reveal where the snare is.
 - After 150 requests answers slow down, on sixteen connections at most.
 - Paths that do not exist answer 404. A site that says yes to everything gives itself away.
 

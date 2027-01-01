@@ -5,7 +5,7 @@ from bisect import bisect_left, bisect_right
 from collections import defaultdict
 from datetime import datetime, timezone
 
-from .events import LogReader, tidy
+from .events import LogReader, near, tidy
 from .signals import DEFAULT_LURES, DETECTORS, FETCHER, Visitor, is_script, must_send_origin, product
 
 ORDER = ('clear', 'watch', 'suspicious', 'hostile')
@@ -101,7 +101,19 @@ def neighbours(visitors):
     return {n: c for n, c in nets.items() if len(c) >= 2}
 
 
-def campaigns(visitors):
+def errands(diary):
+    """One address takes the bait and another uses it. Only when a single network was given that account: older bait was the same for all."""
+    given, used = defaultdict(set), defaultdict(set)
+    for e in diary:
+        for role, where in (('given', given), ('used', used)):
+            if isinstance(e.get(role), str) and isinstance(e.get('client'), str):
+                where[e[role]].add(e['client'])
+    for account, users in used.items():
+        if len({near(c) for c in given[account]}) == 1 and users - given[account]:
+            yield given[account] | users
+
+
+def campaigns(visitors, diary=()):
     """Addresses that are one attacker: the same session travels, one TLS handshake splits a target list, or one address takes over from another."""
     sessions, handshakes = defaultdict(set), defaultdict(set)
     for client, events in visitors.items():
@@ -112,6 +124,7 @@ def campaigns(visitors):
             handshakes[events[0].tls].add(client)
     found = [('one session on many networks', c) for c in sessions.values() if len(c) >= 4 and len({network(x) for x in c}) >= 3]
     found += [('one address stopped and the next went on at once, targets never repeated', c) for c in handoffs(visitors)]
+    found += [('a bait password given to one address was used by another', c) for c in errands(diary)]
     for clients in handshakes.values():
         asked = [e.path for c in clients for e in visitors[c]]
         if len({network(c) for c in clients}) >= 10 and len(set(asked)) >= .8 * len(asked):
@@ -160,6 +173,7 @@ def hunt(lines, lures=DEFAULT_LURES, proxies=(), header='x-forwarded-for', ignor
         for name, seen in (('status', e.status), ('tls', e.tls), ('session', e.session), ('origin', e.origin is not None)):
             fields[name] += bool(seen)
     uses = defaultdict(list)
+    diary = list(diary)
     for u in diary:
         if u.get('used') and isinstance(u.get('client'), str) and isinstance(u.get('when'), (int, float)):
             uses[u['client']].append(u)
@@ -197,7 +211,7 @@ def hunt(lines, lures=DEFAULT_LURES, proxies=(), header='x-forwarded-for', ignor
     total = reader.lines - reader.unreadable
     report = dict(schema=1, lines=reader.lines, unreadable=reader.unreadable, visitors=len(visitors),
                   fields={k: round(fields[k] / max(1, total), 3) for k in ('status', 'tls', 'session', 'origin')},
-                  warnings=[], findings=findings, networks=networks, campaigns=campaigns(visitors),
+                  warnings=[], findings=findings, networks=networks, campaigns=campaigns(visitors, diary),
                   same_tool=same_tool(visitors, [f['client'] for f in findings if f['verdict'] in ('suspicious', 'hostile')]))
     inside = sum(len(ev) for c, ev in visitors.items() if not is_public(c))
     if total and inside > .9 * total:
