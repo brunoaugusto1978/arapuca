@@ -246,8 +246,9 @@ def thinking_rhythm(v):
 def refused_sweep(v):
     refused = {e.path for e in v.events if e.refused}
     pages = {p for p in refused if not PAGE_PART.search(p)}  # an old page can ask for many pictures that are gone
+    asked = {p for p in v.paths if not PAGE_PART.search(p)}
     alone = not v.loads_assets and len(refused) >= .4 * len(v.paths)
-    if len(v.paths) >= 25 and (alone or len(pages) >= max(50, .8 * len(v.paths))):  # one style sheet does not excuse a hundred refusals
+    if len(v.paths) >= 25 and (alone or len(pages) >= max(50, .8 * len(asked))):  # one style sheet does not excuse a hundred refusals
         return Evidence('refused_sweep', 'sweep', f'{len(refused)} of {len(v.paths)} paths refused')
 
 

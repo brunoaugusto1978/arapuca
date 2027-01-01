@@ -58,7 +58,7 @@ The reasoning, and what it cannot do, is in [design](docs/design.md).
 | Every verdict | On invented traffic, twenty different days |
 | The generated configuration | On real nginx 1.31.9, Apache 2.4.72, HAProxy 3.5.0, Caddy 2.11.9, lighttpd 1.4.85 and Traefik 3.8.3 |
 | The nftables list | Loaded, replaced and released on 1.0.9 |
-| The tests themselves | 167 faults were planted in the code, one at a time: all were noticed |
+| The tests themselves | 170 faults were planted in the code, one at a time: all were noticed |
 | **Traffic from a real intrusion** | **No** |
 | **The false positives of your site** | **Only you can: `measure`** |
 | **The systemd units in `deploy/`** | **Syntax only** |

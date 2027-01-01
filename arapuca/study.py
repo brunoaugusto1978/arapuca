@@ -20,7 +20,7 @@ PHASES = {'bait': 'T1078 Valid Accounts', 'attack': 'T1190 Exploit Public-Facing
           'wordpress': 'T1595.002 Vulnerability Scanning', 'programs': 'T1595.003 Wordlist Scanning', 'api': 'T1595.003 Wordlist Scanning', 'names': 'T1595.003 Wordlist Scanning',
           'reading': 'T1594 Search Victim-Owned Websites'}
 WORDS = dict(
-    en=dict(bait='used a bait password', attack='sent attack text in the address', login='tried to log in', secrets='looked for files with secrets', wordpress='tried parts of WordPress',
+    en=dict(point='.', bait='used a bait password', attack='sent attack text in the address', login='tried to log in', secrets='looked for files with secrets', wordpress='tried parts of WordPress',
             programs='looked for programs that may have been left behind', api='explored the API', names='asked for names that do not exist', reading='read what the site publishes',
             title='Study of', attacker='an attacker', summary='Summary', verdict='Verdict', clear='nothing suspicious', watch='worth watching', suspicious='suspicious', hostile='hostile',
             activity='Activity', requests='requests', request='request', hold='Quarantine', allowed='allowed', person='needs a person', span='in', frm='from', to='to', answers='Answers', served='served', refused='refused', served1='served', refused1='refused', aim='Aim', likely='LIKELY', unconfirmed='NOT CONFIRMED',
@@ -32,7 +32,7 @@ WORDS = dict(
             found='Took a password out of a file (a false one)', alone='Is it alone?', same='Same attack', tool='Same tool, perhaps another person', nobody='No link to another address in these logs.', names_='How it introduced itself', empty='(empty)',
             all='Every request', limits='Limits', limit=('The log has no form bodies.', 'An address shows where the connection came from, not who the person is.', 'Techniques are the closest reading of the requests. None proves an intrusion.'),
             hidden='hidden address', account='bait account', worth='{} addresses in the logs, {} worth studying:', how='To study one: add --who ADDRESS', absent='That address is not in the logs', times='all times in UTC'),
-    pt=dict(bait='usou uma senha da isca', attack='enviou texto de ataque no endereço', login='tentou entrar', secrets='procurou arquivos com segredos', wordpress='testou partes do WordPress',
+    pt=dict(point=',', bait='usou uma senha da isca', attack='enviou texto de ataque no endereço', login='tentou entrar', secrets='procurou arquivos com segredos', wordpress='testou partes do WordPress',
             programs='procurou programas que alguém pode ter deixado', api='explorou a API', names='pediu nomes que não existem', reading='leu o que a aplicação publica',
             title='Estudo de', attacker='um atacante', summary='Resumo', verdict='Veredito', clear='nada suspeito', watch='em observação', suspicious='suspeito', hostile='hostil',
             activity='Atividade', requests='pedidos', request='pedido', hold='Isolamento', allowed='permitido', person='precisa de uma pessoa', span='em', frm='de', to='a', answers='Respostas', served='atendidos', refused='recusados', served1='atendido', refused1='recusado', aim='Objetivo', likely='PROVÁVEL', unconfirmed='NÃO CONFIRMADO',
@@ -95,8 +95,12 @@ def many(n, w, one='request', more='requests'):
     return f'{n} {w[one if n == 1 else more]}'
 
 
-def lasting(s):
-    return f'{s:.0f} s' if s < 120 else f'{s / 60:.0f} min' if s < 7200 else f'{s / 3600:.1f} h'
+def decimal(n, w):
+    return f'{n:.1f}'.replace('.', w['point'])
+
+
+def lasting(s, w):
+    return f'{s:.0f} s' if s < 120 else f'{s / 60:.0f} min' if s < 7200 else f'{decimal(s / 3600, w)} h'
 
 
 def gather(logs, proxies, header):
@@ -160,7 +164,7 @@ def nature(events, w):
         return [f'[{w["unconfirmed"]}] {w["few"]}']
     out, middle = [], statistics.median(b.when - a.when for a, b in zip(events, events[1:]))
     if len(events) >= 20 and middle < 1:
-        out.append(f'[{w["likely"]}] ' + w['robot'].format(f'{max(middle, .1):.1f}'))
+        out.append(f'[{w["likely"]}] ' + w['robot'].format(decimal(max(middle, .1), w)))
     elif 3 <= middle <= 120:
         out.append(f'[{w["unconfirmed"]}] ' + w['slow'].format(f'{middle:.0f}'))
     asked = Counter((e.method, target(e)) for e in events)
@@ -176,7 +180,7 @@ def with_bait(given, used, diary, w, name):
     out = [w['given'].format(len(given), at(given[0]['when']), clean(given[0]['target']))] if given else []
     for account, first in {u['used']: u for u in reversed(used)}.items():
         mine = [g for g in given if g['given'] == account and g['when'] <= first['when']]
-        out.append('**' + w['used'].format(at(first['when'])) + '**' + (w['later'].format(lasting(first['when'] - mine[0]['when'])) if mine else w['elsewhere']) + '.')
+        out.append('**' + w['used'].format(at(first['when'])) + '**' + (w['later'].format(lasting(first['when'] - mine[0]['when'], w)) if mine else w['elsewhere']) + '.')
         if not mine:
             others = list(dict.fromkeys(g['client'] for g in diary if g.get('given') == account and g['when'] <= first['when']))
             old = re.search(r'-[0-9a-f]{5}$', account)  # before 1.0.7
@@ -218,7 +222,7 @@ def study(logs, who=None, lures=(), proxies=(), header='x-forwarded-for', diary=
     aim = 'bait' if 'bait' in count else next((p for p, _ in count.most_common() if p not in ('reading', 'names')), None)
     refused = sum(e.status >= 400 for e in events)
     out = [f'# {w["title"]} {w["attacker"] if publish else name(who)}', '', f'({w["times"]})', '', f'## {w["summary"]}', '', f'- {w["verdict"]}: **{w[mine["verdict"]] if mine else w["clear"]}**',
-           f'- {w["activity"]}: {many(len(events), w)} {w["span"]} {lasting(events[-1].when - events[0].when)}, {w["frm"]} {at(events[0].when)} {w["to"]} {at(events[-1].when)}',
+           f'- {w["activity"]}: {many(len(events), w)} {w["span"]} {lasting(events[-1].when - events[0].when, w)}, {w["frm"]} {at(events[0].when)} {w["to"]} {at(events[-1].when)}',
            f'- {w["answers"]}: {many(len(events) - refused, w, "served1", "served")}, {many(refused, w, "refused1", "refused")}', f'- {w["aim"]}: ' + (f'[{w["likely"]}] {w[aim]}' if aim else f'[{w["unconfirmed"]}] {w["unclear"]}'), '']
     if mine:
         out += [f'## {w["why"]}', ''] + [f'- `{e["signal"]}`: {clean(told(e, language), 160)}' for e in mine['evidence']]
@@ -235,7 +239,7 @@ def study(logs, who=None, lures=(), proxies=(), header='x-forwarded-for', diary=
             out.append(f'- {w[p]}, {sum(steps[i] == p for i in m)}x: ' + ', '.join(f'`{x}`' for x in asked[:5]) + (' ' + w['more'].format(len(asked) - 5) if len(asked) > 5 else ''))
         out.append('')
         if n < min(len(groups), 25):
-            out += [f'*{w["pause"]} {lasting(events[m[-1] + 1].when - events[m[-1]].when)}*', '']
+            out += [f'*{w["pause"]} {lasting(events[m[-1] + 1].when - events[m[-1]].when, w)}*', '']
     out += [w['parts'].format(len(groups) - 25), ''] if len(groups) > 25 else []
     out += [f'## {w["baited"]}', ''] + [f'- {x}' for x in with_bait(given, used, diary, w, name)]
     out += ['', f'## {w["nature"]}', ''] + [f'- {x}' for x in nature(events, w)]

@@ -1,5 +1,13 @@
 # Changes
 
+## 1.1.2 (2027-01-01)
+
+Learned from a visitor that asked for 99 things in eight seconds.
+
+- `refused_sweep` no longer misses somebody who loads the page first and also asks for scripts that do not exist.
+- The reason to leave a decision to a person no longer speaks of somebody else when the visitor itself may have opened the page.
+- Decimals in Portuguese have a comma.
+
 ## 1.1.1 (2027-01-01)
 
 - `study` in Portuguese no longer leaves details in English, and says whether quarantine is allowed or needs a person.

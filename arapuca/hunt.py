@@ -28,12 +28,12 @@ def why_not_hold(verdict, evidence, visitor):
         return 'not hostile'
     if visitor.shared:
         return 'several people seem to share this address'
-    if visitor.has_person:
-        return 'somebody also browses normally from this address'
     if all(e.forgeable for e in evidence) and all(is_script(a) for a in visitor.agents):
         return 'only its habits give this script away, and a badly written one can look the same'
     if all(e.forgeable for e in evidence):
         return 'a web page could have made an innocent browser do all of this'
+    if visitor.has_person:
+        return 'somebody also browses normally from this address'
     if weigh(evidence, trusted=True) != 'hostile':
         return 'a web page could have made an innocent browser do part of this'
     return ''

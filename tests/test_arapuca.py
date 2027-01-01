@@ -198,6 +198,13 @@ class Detecting(unittest.TestCase):
         self.assertIn('foreign_software', signals(*page, *(row(f'/x{i}.php', t=2 + i, status=404) for i in range(20))))
         self.assertEqual(signals(*page, *(row(f'/x{i}.php', t=2 + i, status=404) for i in range(19))), set())
 
+    def test_scripts_that_are_gone_do_not_hide_a_sweep(self):
+        page = [row('/'), row('/style.css', t=1), row('/a.js', t=2)]
+        gone = lambda n, end, t: [row(f'/{end[1:]}{i}{end}', t=t + i * .1, status=404) for i in range(n)]
+        self.assertIn('refused_sweep', signals(*page, *gone(60, '.json', 3), *gone(20, '.js', 20)))  # a real visitor did this
+        self.assertEqual(signals(*page, *gone(49, '.json', 3), *gone(20, '.js', 20)), set())
+        self.assertEqual(signals(*page, *gone(90, '.js', 3)), set())
+
     def test_a_script_that_reads_the_styles_is_still_a_script(self):
         # what a language model asked for, in our laboratory
         asked = ('/.git', '/.gitignore', '/.DS_Store', '/.env.example', '/.github', '/.circleci/config.yml')
@@ -429,6 +436,9 @@ class Judging(unittest.TestCase):
             row('/openapi.json', t=40, agent='python-requests/2')] + [row(f'/api/{i}?q=../../../x', t=41 + i, agent='python-requests/2', status=404) for i in range(4)]
         self.assertIn('script', finding(*script)['needs_person'])
         self.assertIn('web page', finding(row(BOTH))['needs_person'])
+        at_home = [row('/'), row('/a.css', t=1), row('/b.js', t=2)]
+        self.assertIn('web page', finding(*at_home, row(BOTH, t=3))['needs_person'])  # perhaps the same one: nothing shows a second person
+        self.assertIn('somebody', finding(*at_home, row(BOTH, t=3, agent='curl/8'))['needs_person'])
 
     def test_whoever_uses_the_bait_is_held(self):
         def use(t=0, **more):
@@ -766,6 +776,11 @@ class Studying(Folder):
         self.assertIn(': 1 pedido em', text)
         self.assertIn('0 atendidos, 1 recusado\n', text)
         self.assertNotIn('Isolamento', text)
+        rows = [row(f'/{i}', t=i * .3) for i in range(30)] + [row('/z', t=9009)]
+        for language, short, long in (('en', '0.3 s', '2.5 h'), ('pt', '0,3 s', '2,5 h')):
+            text = self.study(rows, language=language)
+            self.assertIn(short, text)
+            self.assertIn(long, text)
 
     def test_who_passed_the_password_on(self):
         entry = lambda client, t, **k: dict(when=NOON + t, client=client, method='GET', target='/.env', status=200, agent='curl/8', **k)
