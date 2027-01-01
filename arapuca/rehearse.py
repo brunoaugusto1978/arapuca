@@ -171,6 +171,15 @@ def splitters(s):
     return sorted(set(out))
 
 
+def callers(s):
+    """Two distant addresses ask the server to call the same address of an attacker."""
+    out, t = [s.address(), s.address()], s.r.randint(0, 40000)
+    for i, me in enumerate(out):
+        for j, name in enumerate(('url', 'next', 'image')):
+            s.act(me, t + i * 9000 + j * 5, f'/fetch?{name}=http://c23b2la0kl1krjcrdj10{"abcdefghijklm"[::1 - 2 * i]}.oast.fun/', CHROME.format(141))
+    return out
+
+
 def shapeshifter(s):
     """A new address of the same IPv6 network for every request."""
     net, t, out = f'2a0f:{s.r.randint(256, 9999)}:{s.r.randint(256, 9999)}:{s.r.randint(256, 9999)}', s.r.randint(0, 40000), []
@@ -239,7 +248,7 @@ def public(s, people=500):
 
 
 # what should happen to each character
-CAST = {loud_agent: 'held', patient_impostor: 'held', thinker: 'reported', relay: 'joined', treasure_hunter: 'noticed', patient_guesser: 'noticed', runner: 'joined', injector: 'held', collector: 'held', disguised_collector: 'reported', database_tester: 'noticed', splitters: 'joined', locksmith: 'noticed', shapeshifter: 'gathered', neighbourhood: 'clear', thief: 'held',
+CAST = {loud_agent: 'held', patient_impostor: 'held', thinker: 'reported', relay: 'joined', treasure_hunter: 'noticed', patient_guesser: 'noticed', runner: 'joined', injector: 'held', collector: 'held', disguised_collector: 'reported', database_tester: 'noticed', splitters: 'joined', callers: 'joined', locksmith: 'noticed', shapeshifter: 'gathered', neighbourhood: 'clear', thief: 'held',
         tricked_visitor: 'free', office: 'free', home: 'free',
         typist: 'clear', crawler: 'clear', link_preview: 'free', public: 'clear'}
 

@@ -56,6 +56,7 @@ python3 -m arapuca hunt access.log --json > report.json
 | `guessed_names`: eight folder names such as `/old` or `/backup`, however slowly | sweep | | |
 | `reads_the_manual`, `checks_its_work` | sequence | | |
 | `attack_payload`: SQL, scripts, commands, templates or foreign files in the address. Five requests with three different texts decide | payload | many | a script |
+| `callback_address`: asks the server to call an address that reports to an attacker | payload | | |
 | `quote_test`: one value ending in a quote, then two, then another sign | payload | | |
 | `races`: fifteen identical orders in one second | race | | |
 | `failed_logins`: twenty refused passwords in ten minutes | guessing | | |
@@ -76,6 +77,7 @@ python3 -m arapuca hunt access.log --json > report.json
 
 - `network 2001:db8::/64`: IPv6 gives one customer a whole network, and a program can use a new address for every request. Shown when the addresses together did more than any of them alone. Somebody else may live there, so the decision is yours.
 - `[CAMPAIGN]`: probably one attacker. The same session on many networks, one TLS handshake that splits a target list, or one address that stops while another goes on at once with the same browser names and new targets.
+- `[CAMPAIGN]` also joins visitors that ask the server to call the same address of an attacker.
 - `[CAMPAIGN]` also joins neighbours that start together and divide one list of hidden files.
 - `[SAME TOOL]`: suspects that tried the same paths, or a list of eight or more that is at least 80% the same. Lures count even when the snare answers them. They run the same program, perhaps without knowing each other.
 
@@ -88,9 +90,17 @@ python3 -m arapuca study access.log --diary snare.jsonl                       # 
 python3 -m arapuca study access.log --diary snare.jsonl --who 203.0.113.7     # the report
 ```
 
-A report in Markdown: the aim, a timeline, what it did with the bait, whether it looks like a robot, the MITRE ATT&CK techniques, and who did the same. Times are in UTC. `--full` adds every request, and `--language pt` writes it in Portuguese. Several logs can be given: a request that went through two servers counts once.
+A report in Markdown: the aim, a timeline, what it did with the bait, whether it looks like a robot, the MITRE ATT&CK techniques, what the defence did in the words of MITRE Engage, and who did the same. Times are in UTC. `--full` adds every request, and `--language pt` writes it in Portuguese. Several logs can be given: a request that went through two servers counts once.
 
 `--publish` hides addresses and bait accounts. It does not know what else is private in your paths, so read the report before you post it.
+
+## score
+
+```bash
+python3 -m arapuca score --diary snare.jsonl
+```
+
+One line per bait: how often it was answered, to how many networks, and how many of its passwords came back, with the typical wait. A password counts for the file that gave it last.
 
 ## snare
 

@@ -4,9 +4,10 @@ import json
 from bisect import bisect_left, bisect_right
 from collections import defaultdict
 from datetime import datetime, timezone
+from urllib.parse import unquote_plus
 
 from .events import LogReader, near, tidy
-from .signals import DEFAULT_LURES, DETECTORS, FETCHER, Visitor, is_script, must_send_origin, product
+from .signals import DEFAULT_LURES, DETECTORS, FETCHER, Visitor, callbacks, is_script, must_send_origin, product
 
 ORDER = ('clear', 'watch', 'suspicious', 'hostile')
 
@@ -159,6 +160,12 @@ def campaigns(visitors, diary=(), lures=frozenset()):
     found = [('one session on many networks', c) for c in sessions.values() if len(c) >= 4 and len({network(x) for x in c}) >= 3]
     found += [('one address stopped and the next went on at once, targets never repeated', c) for c in handoffs(visitors)]
     found += [('a bait password given to one address was used by another', c) for c in errands(diary)]
+    called = defaultdict(set)
+    for client, events in visitors.items():
+        texts = [(e, unquote_plus(unquote_plus(f'{e.path}?{e.query}'))) for e in events if '.' in e.query or '.' in e.path or '://' in e.agent or 'jndi' in e.agent.lower()]
+        for address in callbacks(events, texts):
+            called[address].add(client)
+    found += [('asked the server to call the same address of an attacker', c) for c in called.values() if len(c) >= 2]
     found += [('neighbours started together and divided one list', c) for c in split_lists(visitors, lures)]
     for clients in handshakes.values():
         asked = [e.path for c in clients for e in visitors[c]]

@@ -11,6 +11,7 @@ import tempfile
 import time
 import unittest
 from datetime import datetime, timezone
+from collections import defaultdict
 from pathlib import Path
 from urllib.parse import quote
 
@@ -21,6 +22,7 @@ from arapuca.hunt import hunt, measure
 from arapuca.inspect_host import inspect
 from arapuca.quarantine import Quarantine
 from arapuca.rehearse import rehearse
+from arapuca.score import score
 from arapuca.signals import DEFAULT_LURES, DETECTORS
 from arapuca.study import DETAILS, REASONS, WORDS, study, told
 
@@ -374,6 +376,22 @@ class Detecting(unittest.TestCase):
         self.assertEqual(finding(*[row('/item?id=5' + e, t=i * 400) for i, e in enumerate(("'", "''", '"'))])['verdict'], 'clear')
         self.assertEqual(finding(row('*', status=400), row('/?' + '&' * 999))['verdict'], 'clear')
 
+    def test_an_address_that_reports_back(self):
+        f = finding(row('/?url=http://a1b2.oastify.com/x'))
+        self.assertEqual((f['verdict'], f['hold'], signals(row('/?url=http://a1b2.oastify.com/x'))), ('suspicious', False, {'callback_address'}))
+        self.assertIn('callback_address', signals(row('/', agent='${jndi:ldap://q9.dnslog.cn/a}')))
+        for path in ('/?url=https://www.oastify.com/', '/?q=oast.fun', '/?q=interact.sh+tutorial', '/?url=https://docs.interact.sh/', '/?u=http://x.boast.fun/', '/?u=http://a.oast.funny/', '/toast.pro/x', '/?mail=joe@oast.pro'):
+            self.assertEqual(signals(row(path)), set(), path)
+        same, tail = 'c23b2la0kl1krjcrdj10', 'cndmnioyyyyyn'
+
+        def joined(*hosts):
+            return [c['addresses'] for c in hunt([row(f'/?u=http://{h}/', client=f'8.{i}.8.8', t=i * 5000) for i, h in enumerate(hosts)])['campaigns']]
+        self.assertEqual(joined(f'{same}{tail}.oast.fun', f'x.{same}{tail[::-1]}.oast.fun'), [['8.0.8.8', '8.1.8.8']])
+        self.assertEqual(joined('q.me1.dnslog.cn', 'r.me1.dnslog.cn'), [['8.0.8.8', '8.1.8.8']])
+        for other in ((f'{same}{tail}.oast.fun', f'{same[::-1]}{tail}.oast.fun'), (f'{same}{tail}.oast.fun', f'{same}{tail}.oast.pro'), ('me1.dnslog.cn', 'me2.dnslog.cn'), ('www.oast.fun',) * 2):
+            self.assertEqual(joined(*other), [], other)
+        self.assertFalse(any(f['hold'] for f in hunt([row('/?u=http://a1.oast.fun/', client=f'8.{i}.8.8', agent='curl/8') for i in range(3)])['findings']))
+
     def test_the_same_order_many_times(self):
         many = lambda n=15, step=.01, path='/coupon', method='POST', start=0: [row(path, t=start + i * step, method=method) for i in range(n)]
         self.assertEqual(finding(*many())['verdict'], 'watch')
@@ -382,12 +400,12 @@ class Detecting(unittest.TestCase):
 
     def test_more_attacks_and_what_looks_like_them(self):
         for text in ('<%= 7*7 %>', '#{7*7}', "{{constructor.constructor('x')()}}", "'/**/OR/**/1=1", "' || '1'=='1", "-1 UNION SELECT user(),2", "LOAD_FILE('/x')", 'http://100.100.100.200/', 'gopher://127.0.0.1:6379/_x',
-                     'http://2130706433/', 'http://0177.0.0.1/', 'x\r\nSet-Cookie: a=1', '\\u003cscript', "=cmd|' /C calc'!A0", '`id`', '<?php x', "a into outfile '/x'"):
+                     'http://2130706433/', 'http://0177.0.0.1/', 'x\r\nSet-Cookie: a=1', '\\u003cscript', "=cmd|' /C calc'!A0", '`id`', '<?php x', "a into outfile '/x'", '<!DOCTYPE a SYSTEM "http://x/e.dtd">', '<!ENTITY x "y">', 'rO0ABXNyABFq', 'O:8:"stdClass":1:{s:1', '!!python/object/apply:os.system', 'class.module.classLoader.x', 'java.lang.Runtime', 'call_user_func_array'):
             self.assertIn('attack_payload', signals(row('/s?q=' + quote(text))), text)
         for path in ('/login?password[$ne]=1', '/s?q={"$where":"1"}'):
             self.assertIn('attack_payload', signals(row(path)), path)
         for text in ('7*7', 'C#{7}', 'rock || roll', "rock 'n' roll || jazz", 'union select committee', 'load file (x)', 'http://localhost:3000/callback', 'http://127.0.0.1:53121/', 'https://example.com/12345678/', 'gopher tortoise',
-                     'set-cookie header', 'first line\r\nsecond line', 'name;id', 'name|id', 'php tutorial', 'turn into file', "women's or men's", "it's 5 or 6", 'the latest meta data'):
+                     'set-cookie header', 'first line\r\nsecond line', 'name;id', 'name|id', 'php tutorial', 'turn into file', "women's or men's", "it's 5 or 6", 'the latest meta data', '<!DOCTYPE html>', 'O:8:30', 'java language', 'class module loader', 'FrO0ABXx', 'call user function', 'python object', 'system entity'):
             self.assertNotIn('attack_payload', signals(row('/s?q=' + quote(text))), text)
         for path in ('/items?price[$gt]=5', '/api/x?filters[email][$ne]=a', '/api/x?where={"name":{"$ne":null}}', '/oauth?redirect_uri=http://127.0.0.1:8123/cb'):
             self.assertEqual(finding(row(path))['verdict'], 'clear', path)
@@ -589,9 +607,9 @@ class Baiting(Folder):
     def test_the_trail(self):
         status, _, text = self.get('/backup/')
         self.assertEqual(status, 403)
-        copy = json.loads(self.get(re.search(r'copy: (\S+)', text)[1])[2])
-        env = dict(x.split('=', 1) for x in self.get('//.env')[2].split())
-        self.assertEqual((env['SERVICE_PASSWORD'], env['API_TOKEN']), (copy['password'], copy['api']['token']))
+        copy = json.loads(self.get(re.search(r'(/backup/\w+/settings\.json)', text)[1])[2])
+        env, n = dict(x.split('=', 1) for x in self.get('//.env')[2].split()), self.scene.names
+        self.assertEqual((env[n['password']], env[n['token']]), (copy['password'], copy['api']['token']))
         self.assertEqual(self.get('/api/v1/orders')[0], 401)
         self.assertEqual(self.get('/api/v1/orders', Authorization='Bearer ' + copy['api']['token'], X_Forwarded_For='9.9.9.9')[0], 200)
         self.assertEqual((self.last()['client'], self.last()['used']), ('9.9.9.9', copy['service']))
@@ -638,6 +656,53 @@ class Baiting(Folder):
             self.assertEqual(self.scene.carried('/', {}, b'x=' + old['token'].encode()), (old['account'], 'form') if known else ('', ''))
             self.assertEqual(self.scene.is_bait_account(old['account']), known)
 
+    def test_no_phrase_is_the_same_in_every_snare(self):
+        """One constant sentence in this public source would be enough to recognise every snare."""
+        common = r'''<!DOCTYPE html>|<html lang="en">|<meta charset="utf-8">|<input (?:name="username" autocomplete="username"|type="password" name="password")>|<form action="/login" method="post">|</?\w+>|<p class="error">|<a href="/api/openapi\.json">|\[core\]|\[default\]|\[remote "origin"\]''' \
+                 r'''|\s*(?:repositoryformatversion = 0|bare = false)|(?:ref: )?refs/heads/main|User-agent: \*|Disallow: /\S+|\w+=(?:/api/v1|/api/openapi\.json)'''  # real servers and tools write these too
+        paths = [*DEFAULT_LURES, '/login', '/api/v1/orders', '/nothing', '/robots.txt', '/backup']
+        said = defaultdict(list)
+        for k in range(40):
+            s = snare.Snare(snare.Scene(bytes([k]) * 32), self.diary)
+            for path in paths:
+                said[path].append(s.answer('GET', tidy(path), {}, b'', A)[2] and s.answer('GET', tidy(path), {}, b'', A)[1])
+            said['wrong'].append(s.answer('POST', '/login', {}, b'username=a&password=b', A)[1])
+            ticket = s.scene.secret(A)['token']
+            said['home'].append(s.answer('GET', '/home', {'x-api-key': ticket}, b'', A)[1])
+        for path, texts in said.items():
+            self.assertGreater(len(set(texts)), 7 if path != '/.git/HEAD' else 0, path)
+            pieces = [set(re.split(r'\n|(?<=>)|(?=<)|(?<=[.:,]) ', t)) for t in texts]
+            left = [p for p in set.intersection(*pieces) if len(p) > 11 and not re.fullmatch(common, p)]
+            self.assertEqual(left, [], path)
+        self.assertGreater(len({tuple(snare.Scene(bytes([k]) * 32).names.values()) for k in range(40)}), 35)
+        self.assertGreater(len({tuple(snare.Scene(bytes([k]) * 32).routes) for k in range(40)}), 25)
+
+    def test_the_settings_file_is_believable(self):
+        for k in range(60):
+            s = snare.Scene(bytes([k]) * 32)
+            now, old = s.settings(s.secret(A), '/.env'), s.settings(s.secret(A), '/.env.old')
+            lines = now.splitlines()
+            self.assertEqual(len({x.partition('=')[0] for x in lines}), len(lines), k)  # no name twice
+            for value in (*s.secret(A).values(), '/api/v1', '/api/openapi.json', s.build):
+                self.assertEqual(sum(x.endswith('=' + value) for x in lines), 1, value)
+            self.assertEqual(s.names['account'].split('_')[0], s.names['password'].split('_')[0])  # they are called alike
+            self.assertEqual(now == old, s.build.split('.')[1] == '0')
+            self.assertEqual((now, len(s.routes), 'orders' in s.routes), (snare.Scene(bytes([k]) * 32).settings(s.secret(A), '/.env'), 3, True))
+
+    def test_which_bait_works(self):
+        entry = lambda client, t, **k: dict(when=NOON + t, client=client, target='/', **k)
+        d = [entry('1.1.1.1', 0, bait='.env', given='a'), entry('1.1.1.9', 5, bait='.env', given='a'), entry('1.1.1.1', 10, bait='.git/config', given='a'), entry('2.2.2.2', 0, bait='.env', given='b'), entry('2.2.2.2', 0, bait='.git/head'),
+             entry('9.9.9.9', 70, used='a'), entry('8.8.8.8', 99, used='a'), entry('3.3.3.3', 1, bait='.env', given='old'), entry('4.4.4.4', 1, bait='.env', given='old'), entry('5.5.5.5', 50, used='old'), entry('5.5.5.5', 50, used='never'), dict(when='x'), dict(client='1.1.1.1')]
+        for diary in (d, d[::-1]):
+            r = score(diary)
+            self.assertEqual([tuple(b.values()) for b in r['baits']], [('/.git/config', 1, 1, 1, 60.0), ('/.env', 5, 4, 0, None), ('/.git/head', 1, 1, 0, None)])
+            self.assertEqual(r['unknown'], 2)
+        self.get('/.env')
+        code, out, _ = command('score', '--diary', self.dir / 'd')
+        self.assertEqual((code, '/.env' in out), (0, True))
+        self.assertEqual(json.loads(command('score', '--json', '--diary', self.dir / 'd')[1])['baits'][0]['answered'], 1)
+        self.assertEqual(command('score', '--diary', self.dir / 'none')[0], 4)
+
     def test_every_secret_tells_who_took_it(self):
         people = [f'8.{i}.{j}.1' for i in range(4) for j in range(50)]
         made = [self.scene.secret(p) for p in people]
@@ -657,9 +722,9 @@ class Baiting(Folder):
         self.assertEqual((self.scene.is_bait_account(a['account']), self.scene.is_bait_account('admin'), self.scene.is_bait_account(a['account'] + '0')), (True, False, False))
 
     def test_the_password_that_travels(self):
-        env = dict(x.split('=', 1) for x in self.get('/.env')[2].split())
-        self.assertEqual((env['API_BASE'], self.get(env['API_DOCS'])[0], self.get(env['API_BASE'] + '/status')[0]), ('/api/v1', 200, 200))  # the clue leads somewhere
-        self.get(env['API_BASE'] + '/orders', Authorization='Bearer ' + env['API_TOKEN'], X_Forwarded_For='9.9.9.9')
+        env, n = dict(x.split('=', 1) for x in self.get('/.env')[2].split()), self.scene.names
+        self.assertEqual((env[n['base']], self.get(env[n['docs']])[0], self.get(env[n['base']] + '/status')[0]), ('/api/v1', 200, 200))  # the clue leads somewhere
+        self.get(env[n['base']] + '/orders', Authorization='Bearer ' + env[n['token']], X_Forwarded_For='9.9.9.9')
         for source in (list(self.diary.read()), self.diary.read()):
             r = hunt([row(client='1.1.1.1')], diary=source)
             self.assertEqual([(c['addresses'], c['reasons']) for c in r['campaigns']], [([A, '9.9.9.9'], ['a bait password given to one address was used by another'])])
@@ -748,7 +813,7 @@ class Studying(Folder):
                         ([row('/', agent=a, tls='t13', t=i) for i, a in enumerate(('curl/8', 'wget/1', 'nuclei'))], {}), (many([f'/x{i}' for i in range(30)], status=404), {}),
                         (many(['/a.php', '/.svn/x', '/b.php', '/x.sql', '/pma/'], status=404), {}), (many([f'/{x}' for x in ('old', 'new', 'bak', 'test', 'demo', 'dev', 'tmp', 'copy')], status=404), {}),
                         (many(['/openapi.json', '/api/a', '/api/b', '/api/c']), {}), ([row(f'/n/{i}', t=i * 9 + j, method=m) for i in range(3) for j, m in enumerate(('PUT', 'GET'))], {}), (many(['/?q=<script>', '/?q={{7*7}}']), {}),
-                        (many(["/i?a=5'", "/i?a=5''", '/i?a=5"']), {}), (many(['/buy'] * 15, .01, method='POST'), {}), (many(['/login'] * 20, method='POST', status=401), {}), (many([f'/o/{i}' for i in range(100)]), {}),
+                        (many(["/i?a=5'", "/i?a=5''", '/i?a=5"']), {}), (many(['/?u=http://abc.oastify.com/']), {}), (many(['/buy'] * 15, .01, method='POST'), {}), (many(['/login'] * 20, method='POST', status=401), {}), (many([f'/o/{i}' for i in range(100)]), {}),
                         (many(['/.env', '/.env.bak', '/.env.old', '/.git/HEAD', '/.git/config']), {}), ([row('/')], dict(reported=[A])),
                         ([row(f'/t/{b}', t=b * 30 + i * .5) for b in range(10) for i in range(2 + b % 3)], {})):
             said.update({e['signal']: e for f in hunt(rows, **k)['findings'] if f['client'] == A for e in f['evidence']})
@@ -781,6 +846,21 @@ class Studying(Folder):
             text = self.study(rows, language=language)
             self.assertIn(short, text)
             self.assertIn(long, text)
+
+    def test_what_the_defence_did(self):
+        entry = lambda t, **k: dict(when=NOON + t, client=A, method='GET', target='/.env', status=200, agent='curl/8', **k)
+        rows, section = [row('/.env', agent='curl/8')], lambda text: text.split('(MITRE Engage)')[1].split('## Is it alone?')[0]
+        text = section(self.study(rows))
+        self.assertIn('| EAC0003 System Activity Monitoring | requests read: 1 | Expose |', text)
+        self.assertNotIn('EAC0005', text)  # nothing says that a bait answered
+        text = section(self.study(rows, diary=[entry(0, bait='.env', given='x-sync-12345678')]))
+        self.assertIn('| EAC0005 Lures | answers from the bait: 1 | Expose |', text)
+        self.assertNotIn('came back', text)
+        self.assertNotIn('EAC0020', text)
+        text = section(self.study(rows, diary=[entry(0, bait='.env', given='x-sync-12345678'), entry(9, used='x-sync-12345678', via='token')]))
+        self.assertIn('a false password came back', text)
+        self.assertIn('| EAC0020 Isolation | allowed | Affect |', text)
+        self.assertIn('| EAC0005 Lures | respostas da isca: 1 | Expor |', self.study(rows, language='pt', diary=[entry(0, bait='.env')]))
 
     def test_who_passed_the_password_on(self):
         entry = lambda client, t, **k: dict(when=NOON + t, client=client, method='GET', target='/.env', status=200, agent='curl/8', **k)

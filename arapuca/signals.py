@@ -6,6 +6,7 @@ PARTY could have caused it. A page can make someone's browser request any URL in
 change that browser's identity. Only unforgeable evidence may lead to automatic quarantine.
 """
 import base64
+import itertools
 import json
 import re
 import statistics
@@ -39,8 +40,11 @@ PAYLOAD = re.compile('|'.join((
     r"\bunion[\s/*]{1,12}(?:all[\s/*]{1,12})?select[\s/*]{1,12}(?:null|\d|\*|char\(|concat|0x|@@|\w{1,40}\s{0,3},|\w{1,40}[\s/*]{1,12}from\b|\w{1,40}\()|'(?:\s|/\*[^*/]{0,20}\*/){0,4}(?:or|and)(?:\s|/\*[^*/]{0,20}\*/){1,4}'?\d{1,6}'?\s{0,4}=|'\s{0,4}\|\|\s{0,4}'[^']{0,20}'\s{0,4}=|\bload_file\(|\binto\s{1,4}(?:out|dump)file\b|'\s{0,4}or\s{1,4}'[^']{0,20}'\s{0,4}="
     r"|\b(?:pg_)?sleep\(\d|\bbenchmark\(\d|waitfor\s{1,4}delay|information_schema|xp_cmdshell|\b(?:extractvalue|updatexml)\(|(?:pass\w{0,10}|pwd|token)\[\$(?:ne|gt|regex|nin)\]|\"\$where\"\s{0,3}:",  # databases
     r"<script\b|<\w{1,12}[^<>]{0,80}[\s/\"']on[a-z]{3,15}\s{0,3}=|\bjavascript:[a-z]{1,20}\(|\\u003c\s{0,3}(?:script|img|svg)\b|[\r\n]\s{0,3}(?:set-cookie|location|content-(?:type|length)|x-[a-z-]{1,30})\s{0,3}:",  # another person's browser
+    r"<!ENTITY\s|<!DOCTYPE\s[^<>]{1,200}\sSYSTEM\s|(?<![\w+/])rO0AB[XQ][\w+/]|\bO:\d{1,4}:\"[\w\\]{1,100}\":\d{1,4}:\{|!!python/object|\bclass\.module\.classloader\b|\bjava\.lang\.(?:runtime|processbuilder)\b|\bcall_user_func(?:_array)?\b",  # objects and documents that do harm when they are opened
     r"(?:[;|`]|&&|\$\()\s{0,3}(?:cat|wget|curl|whoami|uname|bash|powershell|nc)(?:[\s)`]|$)|\$\(id\)|`\s{0,3}id\s{0,3}`|=cmd\||[?&](?:cmd|exec|command)=(?:id|whoami|uname|cat|ls|dir|wget|curl)\b",  # commands
 )), re.I)
+# Services that tell an attacker when a server calls out. What stands before the name is the attacker's own.
+CALLBACK = re.compile(r'(?<![\w.-])((?:[a-z0-9_-]{1,63}\.){1,5})(oast\.(?:pro|live|site|online|fun|me)|interact\.sh|oastify\.com|burpcollaborator\.net|dnslog\.cn|ceye\.io|eyes\.sh)\b', re.I)
 LOGIN = re.compile(r'/(?:[\w-]{0,30}(?:login|logon|signin|sign-in)[\w-]{0,30}(?:\.\w{2,5})?|auth|authenticate|sessions?|oauth/token|token|entrar)/?$', re.I)
 QUOTES = ''' '"`|+\\();#-'''
 RACED = re.compile(r'/(?:graphql|rpc|collect|beacon|events?|logs?|metrics|telemetry|track\w{0,5}|batch|upload\w{0,3}|files?|images?|photos?)(?:/|$)', re.I)  # programs send many of these at once
@@ -328,6 +332,28 @@ def attack_payload(v):
         e, text = (by_script or hits)[0]
         return Evidence('attack_payload', 'payload', f'{e.path[:80]}: {text[:40]}' + (f', and {len(hits) - 1} more' if len(hits) > 1 else ''),
                         strong=many(hits), forgeable=not proof, notable=True, decisive=many(hits))
+
+
+def callbacks(events, texts):
+    """{address: first request} of the attacker's own addresses. Interactsh changes the end of its name for every request, so only the start counts."""
+    out = {}
+    for e, text in texts:
+        for m in itertools.islice(CALLBACK.finditer(f'{text}\n{e.agent}'), 20):
+            own = m[1].rstrip('.').rpartition('.')[2].lower()
+            if own in ('www', 'app', 'docs', 'api', 'blog'):
+                continue
+            own = own[:20] if len(own) == 33 else own
+            out.setdefault(f'{own}.{m[2].lower()}', e)
+    return out
+
+
+@detector
+def callback_address(v):
+    """Asks the server to call an address that reports back. Whoever tests their own site does this too, so a person decides."""
+    found = callbacks(v.events, v.texts)
+    if found:
+        address, e = next(iter(found.items()))
+        return Evidence('callback_address', 'payload', f'{e.path[:80]}: {address[:80]}', notable=True)
 
 
 @detector

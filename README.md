@@ -37,10 +37,11 @@ The reasoning, and what it cannot do, is in [design](docs/design.md).
 | `measure` | Counts false positives on your logs and says whether you are ready to quarantine |
 | `hunt` | Judges every visitor and joins the addresses that are one attacker |
 | `study` | Writes a report about one attacker: what it wanted, in which order, with which technique, and who did the same |
+| `score` | Shows which bait works: who was given it, and whether its password came back |
 | `hold`, `release`, `held` | Quarantine with a time limit, an allowlist, a journal, and lists for nginx, Apache, HAProxy, Caddy, lighttpd, Traefik, nftables, Cloudflare and AWS WAF |
 | `snare` | A fake company site, different in every installation, that records who reads its secrets and who uses them |
 | `edge` | Writes the web server configuration that sends agents to the snare |
-| `rehearse` | Twenty-three invented characters, from a loud agent to a tricked customer, and the fate each one deserves |
+| `rehearse` | Twenty-four invented characters, from a loud agent to a tricked customer, and the fate each one deserves |
 | `inspect` | Looks for traces on a machine or a disk image |
 | `gateway` | Finds agents spending your language model budget |
 
@@ -58,7 +59,7 @@ The reasoning, and what it cannot do, is in [design](docs/design.md).
 | Every verdict | On invented traffic, twenty different days |
 | The generated configuration | On real nginx 1.31.9, Apache 2.4.72, HAProxy 3.5.0, Caddy 2.11.9, lighttpd 1.4.85 and Traefik 3.8.3 |
 | The nftables list | Loaded, replaced and released on 1.0.9 |
-| The tests themselves | 170 faults were planted in the code, one at a time: all were noticed |
+| The tests themselves | 195 faults were planted in the code, one at a time: all were noticed |
 | **Traffic from a real intrusion** | **No** |
 | **The false positives of your site** | **Only you can: `measure`** |
 | **The systemd units in `deploy/`** | **Syntax only** |

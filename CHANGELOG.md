@@ -1,5 +1,13 @@
 # Changes
 
+## 1.2.0 (2027-01-01)
+
+- Every snare has its own words, settings names and API routes. Before, one sentence of the public source was enough to recognise them all.
+- `study` also says what the defence did, in the words of MITRE Engage.
+- New command `score`: which bait works, and how long until its password comes back.
+- New signal `callback_address`: asking the server to call an address that reports to an attacker. Visitors that name the same one are joined in `[CAMPAIGN]`.
+- `attack_payload` knows XML entities and objects of Java, PHP and Python that do harm when they are opened.
+
 ## 1.1.2 (2027-01-01)
 
 Learned from a visitor that asked for 99 things in eight seconds.

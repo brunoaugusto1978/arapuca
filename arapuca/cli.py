@@ -81,6 +81,23 @@ def cmd_study(a):
     return 0
 
 
+def cmd_score(a):
+    from .score import score
+    from .snare import Diary
+    Path(a.diary).stat()
+    r = score(Diary(a.diary).read())
+    if a.json:
+        print(json.dumps(r, indent=2))
+        return 0
+    print(f"{'bait':<34} {'answered':>8} {'networks':>8} {'used':>5}  typical wait")
+    for b in r['baits']:
+        wait = '' if b['wait'] is None else f"{b['wait']:.0f} s"
+        print(f"{ascii(b['bait'])[1:-1][:34]:<34} {b['answered']:>8} {b['networks']:>8} {b['used']:>5}  {wait}")
+    if r['unknown']:
+        print(f"\n{r['unknown']} passwords came back that were given to everybody, or to nobody in this diary.")
+    return 0
+
+
 def cmd_hold(a):
     from .quarantine import Quarantine
     report = json.loads(Path(a.report).read_text(encoding='utf-8'))
@@ -218,6 +235,9 @@ def parser():
     c.add_argument('--full', action='store_true', help='add every request')
     c.add_argument('--publish', action='store_true', help='hide addresses and bait accounts; read it before you post it')
     c.add_argument('--language', choices=['en', 'pt'], default='en')
+    c = add('score', cmd_score, 'Show which bait works: who was given it and whether its password came back.')
+    c.add_argument('--diary', default='snare.jsonl', help='what the snare recorded')
+    c.add_argument('--json', action='store_true')
     c = add('hold', cmd_hold, 'Quarantine what a hunt found, for a limited time.')
     c.add_argument('report', help='output of hunt --json')
     about_folder(c)

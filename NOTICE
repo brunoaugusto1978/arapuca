@@ -25,3 +25,7 @@ https://github.com/ThreatDefence/agentic-attack-detections, used under this lice
     LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
     OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
     SOFTWARE.
+
+The activity names and goals in arapuca/study.py come from MITRE Engage
+(https://github.com/mitre/engage), Apache License 2.0.
+(c) 2021 The MITRE Corporation.

@@ -56,6 +56,7 @@ python3 -m arapuca hunt access.log --json > report.json
 | `guessed_names`: oito nomes de pasta, como `/old` ou `/backup`, mesmo bem devagar | varredura | | |
 | `reads_the_manual`, `checks_its_work` | sequência | | |
 | `attack_payload`: SQL, scripts, comandos, modelos ou arquivos alheios no endereço. Cinco pedidos com três textos diferentes decidem | payload | muitos | um script |
+| `callback_address`: pede que o servidor chame um endereço que avisa um atacante | payload | | |
 | `quote_test`: um valor que termina com uma aspa, depois duas, depois outro sinal | payload | | |
 | `races`: quinze envios idênticos em um segundo | corrida | | |
 | `failed_logins`: vinte senhas recusadas em dez minutos | adivinhação | | |
@@ -76,6 +77,7 @@ O `hunt` também mostra endereços relacionados. Nenhum grupo isola ninguém:
 
 - `network 2001:db8::/64`: o IPv6 dá uma rede inteira a um só cliente, e um programa pode usar um endereço novo a cada pedido. Aparece quando os endereços juntos fizeram mais do que qualquer um deles sozinho. Outra pessoa pode estar nessa rede, então a decisão é sua.
 - `[CAMPAIGN]`: provavelmente um só atacante. A mesma sessão em muitas redes, uma impressão TLS que divide uma lista de alvos, ou um endereço que para enquanto outro continua na hora, com os mesmos nomes de navegador e alvos novos.
+- O `[CAMPAIGN]` também junta visitantes que pedem para o servidor chamar o mesmo endereço de um atacante.
 - O `[CAMPAIGN]` também junta vizinhos que começam juntos e dividem uma lista de arquivos ocultos.
 - `[SAME TOOL]`: suspeitos que tentaram os mesmos caminhos, ou uma lista de oito ou mais que é pelo menos 80% igual. As iscas contam mesmo quando o `snare` responde a elas. Usam o mesmo programa, talvez sem se conhecer.
 
@@ -88,9 +90,17 @@ python3 -m arapuca study access.log --diary snare.jsonl --language pt           
 python3 -m arapuca study access.log --diary snare.jsonl --language pt --who 203.0.113.7     # o relatório
 ```
 
-Um relatório em Markdown: o objetivo, a linha do tempo, o que fez com a isca, se parece um robô, as técnicas do MITRE ATT&CK e quem fez o mesmo. Os horários são em UTC. O `--full` acrescenta todos os pedidos. Pode receber vários registros: um pedido que passou por dois servidores conta uma vez só.
+Um relatório em Markdown: o objetivo, a linha do tempo, o que fez com a isca, se parece um robô, as técnicas do MITRE ATT&CK, o que a defesa fez, nos termos do MITRE Engage, e quem fez o mesmo. Os horários são em UTC. O `--full` acrescenta todos os pedidos. Pode receber vários registros: um pedido que passou por dois servidores conta uma vez só.
 
 O `--publish` esconde os endereços e as contas da isca. Ele não sabe o que mais é privado nos seus caminhos, então leia o relatório antes de publicar.
+
+## score
+
+```bash
+python3 -m arapuca score --diary snare.jsonl
+```
+
+Uma linha por isca: quantas vezes respondeu, para quantas redes, e quantas das senhas voltaram, com a espera típica. Uma senha conta para o arquivo que a entregou por último.
 
 ## snare
 

@@ -15,12 +15,15 @@ from .signals import LOGIN, PAYLOAD, Visitor
 SECRET = re.compile(r'/\.(?!well-known(?:/|$))[a-z]|credential|secret|passw|config\.(?:json|ya?ml|js|php|ini)|settings\.(?:json|py)|\.(?:sql|bak|pem|key|tfstate|log)$|/backup|phpinfo|docker-compose|appsettings|\.js\.map$', re.I)
 WORDPRESS = re.compile(r'/wp-|/xmlrpc\.php|wlwmanifest', re.I)
 PROGRAM = re.compile(r'\.(?:php\d?|phtml|aspx?|jspx?|cgi)$', re.I)
+# MITRE Engage: what the defence does, where ATT&CK says what the attacker does. Names and goals from the official data, version 1.0.
+ENGAGE = [('EAC0003 System Activity Monitoring', 'expose', 'watched'), ('EAC0005 Lures', 'expose', 'lured'), ('EAC0005 Lures', 'expose', 'caught'), ('EAC0020 Isolation', 'affect', 'isolation')]
 # phase: MITRE ATT&CK technique
 PHASES = {'bait': 'T1078 Valid Accounts', 'attack': 'T1190 Exploit Public-Facing Application', 'login': 'T1110 Brute Force', 'secrets': 'T1595.003 Wordlist Scanning',
           'wordpress': 'T1595.002 Vulnerability Scanning', 'programs': 'T1595.003 Wordlist Scanning', 'api': 'T1595.003 Wordlist Scanning', 'names': 'T1595.003 Wordlist Scanning',
           'reading': 'T1594 Search Victim-Owned Websites'}
 WORDS = dict(
-    en=dict(point='.', bait='used a bait password', attack='sent attack text in the address', login='tried to log in', secrets='looked for files with secrets', wordpress='tried parts of WordPress',
+    en=dict(point='.', defence='What the defence did (MITRE Engage)', activity_='Activity', result='Result', goal='Goal', expose='Expose', affect='Affect', watched='requests read: {}', lured='answers from the bait: {}',
+            caught='a false password came back: nobody else has it', bait='used a bait password', attack='sent attack text in the address', login='tried to log in', secrets='looked for files with secrets', wordpress='tried parts of WordPress',
             programs='looked for programs that may have been left behind', api='explored the API', names='asked for names that do not exist', reading='read what the site publishes',
             title='Study of', attacker='an attacker', summary='Summary', verdict='Verdict', clear='nothing suspicious', watch='worth watching', suspicious='suspicious', hostile='hostile',
             activity='Activity', requests='requests', request='request', hold='Quarantine', allowed='allowed', person='needs a person', span='in', frm='from', to='to', answers='Answers', served='served', refused='refused', served1='served', refused1='refused', aim='Aim', likely='LIKELY', unconfirmed='NOT CONFIRMED',
@@ -32,7 +35,8 @@ WORDS = dict(
             found='Took a password out of a file (a false one)', alone='Is it alone?', same='Same attack', tool='Same tool, perhaps another person', nobody='No link to another address in these logs.', names_='How it introduced itself', empty='(empty)',
             all='Every request', limits='Limits', limit=('The log has no form bodies.', 'An address shows where the connection came from, not who the person is.', 'Techniques are the closest reading of the requests. None proves an intrusion.'),
             hidden='hidden address', account='bait account', worth='{} addresses in the logs, {} worth studying:', how='To study one: add --who ADDRESS', absent='That address is not in the logs', times='all times in UTC'),
-    pt=dict(point=',', bait='usou uma senha da isca', attack='enviou texto de ataque no endereço', login='tentou entrar', secrets='procurou arquivos com segredos', wordpress='testou partes do WordPress',
+    pt=dict(point=',', defence='O que a defesa fez (MITRE Engage)', activity_='Atividade', result='Resultado', goal='Objetivo', expose='Expor', affect='Afetar', watched='pedidos lidos: {}', lured='respostas da isca: {}',
+            caught='uma senha falsa voltou: ninguém mais a tem', bait='usou uma senha da isca', attack='enviou texto de ataque no endereço', login='tentou entrar', secrets='procurou arquivos com segredos', wordpress='testou partes do WordPress',
             programs='procurou programas que alguém pode ter deixado', api='explorou a API', names='pediu nomes que não existem', reading='leu o que a aplicação publica',
             title='Estudo de', attacker='um atacante', summary='Resumo', verdict='Veredito', clear='nada suspeito', watch='em observação', suspicious='suspeito', hostile='hostil',
             activity='Atividade', requests='pedidos', request='pedido', hold='Isolamento', allowed='permitido', person='precisa de uma pessoa', span='em', frm='de', to='a', answers='Respostas', served='atendidos', refused='recusados', served1='atendido', refused1='recusado', aim='Objetivo', likely='PROVÁVEL', unconfirmed='NÃO CONFIRMADO',
@@ -59,6 +63,7 @@ DETAILS = {
     'reads_the_manual': (r'(\d+) routes called within (\d+) s of the description', r'chamou \1 rotas até \2 s depois de ler a descrição'),
     'checks_its_work': (r'(\d+) writes read back within 3 s', r'releu \1 gravações em até 3 s'),
     'attack_payload': (r'(.*), and (\d+) more', r'\1, e mais \2'),
+    'callback_address': (r'(.*): (.*)', r'\1: pede que o servidor chame \2'),
     'quote_test': (r'(.*): the same value ending in (.*)', r'\1: o mesmo valor terminando em \2'),
     'races': (r'(\d+) identical (.*) within a second', r'\1 envios idênticos em um segundo: \2'),
     'failed_logins': (r'(\d+) refused at (.*) within (\d+) s', r'\1 recusas em \2 durante \3 s'),
@@ -245,6 +250,10 @@ def study(logs, who=None, lures=(), proxies=(), header='x-forwarded-for', diary=
     out += ['', f'## {w["nature"]}', ''] + [f'- {x}' for x in nature(events, w)]
     out += ['', f'## {w["techniques"]}', '', f'| {w["technique"]} | {w["did"]} | {w["requests"]} |', '|---|---|---|'] + [f'| {t} | {w[p]} | {count[p]} |' for p, t in PHASES.items() if p in count]
     out += [f'| T1552.001 Credentials In Files | {w["found"]} | {len(given)} |'] if given else []
+    answers = sum(1 for d in diary if d['client'] == who and isinstance(d.get('bait'), str))
+    held = (w['allowed'] if mine['hold'] else w['person']) if mine and mine['verdict'] == 'hostile' else ''
+    told_ = dict(watched=w['watched'].format(len(events)), lured=w['lured'].format(answers) if answers else '', caught=w['caught'] if used else '', isolation=held)
+    out += ['', f'## {w["defence"]}', '', f'| {w["activity_"]} | {w["result"]} | {w["goal"]} |', '|---|---|---|'] + [f'| {name_} | {told_[key]} | {w[goal]} |' for name_, goal, key in ENGAGE if told_[key]]
     linked = [sorted(set(g['addresses']) - {who}) for g in report['campaigns'] if who in g['addresses']]
     tools = [sorted(set(g['addresses']) - {who}) for g in report['same_tool'] if who in g['addresses']]
     lines = [f'- [{w["likely"]}] {w[k]}: {len(c) if publish else ", ".join(name(x) for x in c[:20])}' for k, groups_ in (('same', linked), ('tool', tools)) for c in groups_ if c]

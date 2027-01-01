@@ -36,6 +36,8 @@ SQLite holds the state, so a change happens completely or not at all, two runs c
 
 - Company, product, account names and paths come from a private key. There is no default installation to recognise.
 - Every small network (IPv4 /24, IPv6 /64) is given its own secrets each week, so one used elsewhere points to who took it. Neighbours see the same. The price: whoever compares two distant networks sees a difference. Until 1.0.6 everybody was given the same.
+- Every key picks its own words, names and order, and a test fails when one phrase is the same in every snare. Until 1.1.2 a single search for a sentence of this public source found them all. Somebody who studies the source can still compare pages and routes.
+- ATT&CK says what the attacker did and Engage says what the defence did, so the study shows both. The names come from the official data of Engage, version 1.0.
 - No list of secrets is stored. Each one carries its owner's mark, disguised, and only the key can read it or make another.
 - The bait names paths, never an address, so it does not reveal where the snare is.
 - Answers take the same time for everybody. Until 1.0.7 they slowed down after 150 requests, and guides for attackers teach that a sudden slowness means a trap.

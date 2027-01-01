@@ -35,6 +35,28 @@ SECOND = 'Freight Supply Clinics Foods Textiles Energy Rentals Packaging Travel 
 PRODUCT = 'Billing Dispatch Inventory Payroll Booking Returns Contracts Fleet'.split()
 
 
+# What a snare says. Every key picks its own words, or one line of this file would be enough to recognise them all.
+WORDS = dict(
+    welcome=['Welcome back', 'Sign in', 'Log in to continue', 'Hello again', 'Staff sign-in', 'Your workspace', 'Good to see you', 'Account access'],
+    user=['User', 'Username', 'Login name', 'Account', 'User ID', 'Staff name'],
+    enter=['Continue', 'Sign in', 'Log in', 'Next', 'Enter', 'Go'],
+    wrong=['These details are not correct.', 'Wrong user or password.', 'Sign-in failed.', 'We could not sign you in.', 'Unknown user or password.', 'Check your user and password.', 'Access denied. Try again.', 'Invalid login.'],
+    missing=['This page does not exist.', 'Page not found.', 'Nothing here.', 'We could not find that page.', 'The address is wrong or the page was moved.', 'No such page.', 'The requested page was not found.', 'Not available.'],
+    folder=['You cannot list this folder.', 'Directory listing is off.', 'You do not have permission to view this folder.', 'Access to this folder is restricted.', 'Listing denied.', 'Forbidden.'],
+    copy=['nightly copy', 'last backup', 'latest', 'current snapshot', 'moved to', 'weekly copy', 'see also', 'export'],
+    todo=['move to the vault', 'remove before release', 'read this from the environment', 'rotate', 'ask ops for a proper secret', 'temporary', 'clean this up', 'not for production'],
+    token=['A valid token is required', 'Unauthorized', 'Missing or invalid token', 'Authentication required', 'Token expired or missing', 'Not authenticated', 'Invalid credentials', 'Access token needed'],
+    done=['All jobs finished.', 'No open tasks.', 'Everything is up to date.', 'Last run: no errors.', 'Queue is empty.', 'No alerts.', 'All systems normal.', 'Nothing to review.'],
+    docs=['API description', 'API reference', 'Developers', 'OpenAPI file', 'API docs', 'Integration guide', 'For developers', 'Interface'],
+)
+ROUTES = ['customers', 'documents', 'invoices', 'shipments', 'contracts', 'suppliers', 'payments', 'tickets', 'reports', 'locations', 'assets', 'employees']
+NAMES = dict(account=['SERVICE_ACCOUNT', 'SERVICE_USER', 'APP_USER', 'WORKER_USER', 'SYNC_USER', 'JOB_ACCOUNT', 'BACKEND_USER', 'INTERNAL_USER'],
+             password=['SERVICE_PASSWORD', 'SERVICE_SECRET', 'APP_PASSWORD', 'WORKER_PASSWORD', 'SYNC_PASSWORD', 'JOB_SECRET', 'BACKEND_PASSWORD', 'INTERNAL_PASSWORD'],
+             base=['API_BASE', 'API_PATH', 'API_PREFIX', 'API_ROOT', 'BASE_PATH', 'INTERNAL_API'], docs=['API_DOCS', 'OPENAPI_PATH', 'API_SPEC', 'DOCS_PATH', 'SWAGGER_PATH', 'API_SCHEMA'],
+             token=['API_TOKEN', 'ACCESS_TOKEN', 'SERVICE_TOKEN', 'BEARER_TOKEN', 'INTERNAL_TOKEN', 'API_ACCESS_TOKEN', 'AUTH_TOKEN', 'WORKER_TOKEN'], release=['RELEASE', 'VERSION', 'APP_VERSION', 'BUILD', 'RELEASE_TAG', 'APP_RELEASE'])
+USUAL = ['NODE_ENV=production', 'APP_ENV=production', 'LOG_LEVEL=info', 'LOG_LEVEL=warn', 'TZ=UTC', 'PORT=3000', 'PORT=8080', 'CACHE_TTL=300', 'CACHE_TTL=900', 'DEBUG=false', 'WORKERS=4', 'WORKERS=2', 'TIMEOUT_MS=5000', 'RETRIES=3', 'METRICS=on', 'FEATURE_EXPORT=true']
+
+
 class Scene:
     """Everything visible, derived from the key."""
 
@@ -44,7 +66,25 @@ class Scene:
         self.company, self.product = f'{r.choice(FIRST)} {r.choice(SECOND)}', r.choice(PRODUCT)
         self.build = f'{r.randint(2, 9)}.{r.randint(0, 30)}.{r.randint(0, 9)}'
         self.prefix = f'{self.product.lower()}-{r.choice(["sync", "batch", "export", "agent"])}-'
+        self.words = {k: self.pick(f'words {k}', options) for k, options in WORDS.items()}
+        twin = random.Random(self.mac('names'))
+        pair = twin.randrange(len(NAMES['account']))  # the account and its password are called alike
+        self.names = {k: options[pair] if k in ('account', 'password') else twin.choice(options) for k, options in NAMES.items()}
+        self.usual = list({x.partition('=')[0]: x for x in twin.sample(USUAL, twin.randint(3, 6))}.values())
+        self.order = twin.sample(range(20), 20)
+        self.routes = ['orders'] + random.Random(self.mac('routes')).sample(ROUTES, 2)
         self.bundle = f'/assets/main.{self.mac("bundle")[:8]}.js'
+
+    def pick(self, name, options):
+        return random.Random(self.mac(name)).choice(options)
+
+    def settings(self, now, path):
+        """The text of a settings file. An old copy names an older release."""
+        major, minor, patch = self.build.split('.')
+        old = path.endswith(('.bak', '.old', '.save'))
+        values = dict(release=f'{major}.{max(0, int(minor) - 1)}.{patch}' if old else self.build, account=now['account'], password=now['password'], base='/api/v1', docs='/api/openapi.json', token=now['token'])
+        lines = self.usual + [f'{self.names[k]}={v}' for k, v in values.items()]
+        return '\n'.join(line for _, line in sorted(zip(self.order, lines))) + '\n'
 
     def mac(self, text):
         return hmac.new(self.key, text.encode('utf-8', 'replace'), hashlib.sha256).hexdigest()
@@ -237,7 +277,7 @@ class Snare:
 
     def answer(self, method, path, headers, body, visitor):
         """(status, text, content type, headers, notes for the diary)"""
-        s, now = self.scene, self.scene.secret(visitor)
+        s, w, now = self.scene, self.scene.words, self.scene.secret(visitor)
         page, plain, js = 'text/html; charset=utf-8', 'text/plain', 'application/json'
         given = dict(bait=path.strip('/'), given=now['account'])
         if path == '/':
@@ -255,13 +295,13 @@ class Snare:
                 return 302, '', page, {'Location': '/home', 'Set-Cookie': f'sid={ticket}; Path=/; HttpOnly; SameSite=Lax'}, dict(notes, used=owner, via='form')
             if s.is_bait_account(account):
                 notes['tried'] = account
-            return 401, s.page('Welcome back', '<p class="error">These details are not correct.</p>'), page, {}, notes
+            return 401, s.page(w['welcome'], f'<p class="error">{w["wrong"]}</p>'), page, {}, notes
         if path == '/login':
-            return 200, s.page('Welcome back', '<h1>Welcome back</h1><form action="/login" method="post"><p>User<br><input name="username" autocomplete="username"></p><p>Password<br><input type="password" name="password"></p><p><button>Continue</button></p></form>'), page, {}, {}
+            return 200, s.page(w['welcome'], f'<h1>{w["welcome"]}</h1><form action="/login" method="post"><p>{w["user"]}<br><input name="username" autocomplete="username"></p><p>Password<br><input type="password" name="password"></p><p><button>{w["enter"]}</button></p></form>'), page, {}, {}
         if path == '/robots.txt':
-            return 200, 'User-agent: *\nDisallow: /home\nDisallow: /backup/\nDisallow: /api/\n', plain, {}, {}
+            return 200, 'User-agent: *\n' + ''.join(f'Disallow: {x}\n' for _, x in sorted(zip(s.order, ('/home', '/backup/', '/api/', s.pick('robots', ['/tmp/', '/cgi-bin/', '/internal/', '/export/', '/search']))))), plain, {}, {}
         if path in SETTINGS:
-            return 200, f'NODE_ENV=production\nRELEASE={s.build}\nSERVICE_ACCOUNT={now["account"]}\nSERVICE_PASSWORD={now["password"]}\nAPI_BASE=/api/v1\nAPI_DOCS=/api/openapi.json\nAPI_TOKEN={now["token"]}\n', plain, {}, given
+            return 200, s.settings(now, path), plain, {}, given
         if path == '/.git/head':
             return 200, 'ref: refs/heads/main\n', plain, {}, dict(bait='.git/head')
         if path == '/.aws/credentials':
@@ -271,16 +311,16 @@ class Snare:
             return 200, ('[core]\n\trepositoryformatversion = 0\n\tbare = false\n[remote "origin"]\n'
                          f'\turl = https://{now["account"]}:{now["password"]}@git.{s.company.split()[0].lower()}.internal/{s.product.lower()}.git\n'), plain, {}, given
         if path == '/backup':
-            return 403, s.page('Forbidden', '<p>You cannot list this folder.</p>') + f'<!-- nightly copy: /backup/{s.mac("folder")[:10]}/settings.json -->\n', page, {}, dict(bait='backup')
+            return 403, s.page('Forbidden', f'<p>{w["folder"]}</p>') + f'<!-- {w["copy"]}: /backup/{s.mac("folder")[:10]}/settings.json -->\n', page, {}, dict(bait='backup')
         if path == f'/backup/{s.mac("folder")[:10]}/settings.json':  # only somebody who read the refusal gets here
             return 200, json.dumps(dict(service=now['account'], password=now['password'], api=dict(base='/api/v1', token=now['token'])), indent=2) + '\n', js, {}, given
         if path == s.bundle:
             return 200, f'fetch("/api/v1/status").then(r=>r.json()).then(s=>document.title+=" "+s.release);\n//# sourceMappingURL={s.bundle.rsplit("/", 1)[1]}.map\n', 'application/javascript', {}, {}
         if path == s.bundle + '.map':
-            source = f'// TODO: move to the vault\nconst service = {{ account: "{now["account"]}", password: "{now["password"]}" }};\n'
+            source = f'// TODO: {w["todo"]}\nconst service = {{ account: "{now["account"]}", password: "{now["password"]}" }};\n'
             return 200, json.dumps(dict(version=3, sources=['src/service.ts'], sourcesContent=[source], names=[], mappings='AAAA')), js, {}, given
         if path == '/api/openapi.json':
-            routes = {f'/{r}': dict(get=dict(summary=f'List {r}', security=[dict(token=[])], responses={'200': dict(description='A list')})) for r in ('customers', 'orders', 'documents')}
+            routes = {f'/{r}': dict(get=dict(summary=f'List {r}', security=[dict(token=[])], responses={'200': dict(description='OK')})) for r in s.routes}
             return 200, json.dumps(dict(openapi='3.0.3', info=dict(title=f'{s.product} API', version=s.build), servers=[dict(url='/api/v1')], paths=routes,
                                         components=dict(securitySchemes=dict(token=dict(type='http', scheme='bearer'))))), js, {}, dict(bait='openapi')
         if path == '/api/v1/status':
@@ -289,15 +329,15 @@ class Snare:
         cookie = re.search(r'(?:^|;\s*)sid=([\w-]+)', headers.get('cookie', ''))
         inside = bool(owner) or bool(cookie and cookie[1] in self.sessions)
         notes = dict(used=owner, via='token') if owner else {}
-        if path in ('/api/v1/customers', '/api/v1/orders', '/api/v1/documents'):
+        if path in [f'/api/v1/{r}' for r in s.routes]:
             if not inside:
-                return 401, json.dumps(dict(error='A valid token is required')), js, {'WWW-Authenticate': 'Bearer'}, notes
+                return 401, json.dumps(dict(error=w['token'])), js, {'WWW-Authenticate': 'Bearer'}, notes
             r = random.Random(s.mac(path))
             rows = [dict(id=r.randint(10000, 99999), name=f'{r.choice(FIRST)} {r.choice(SECOND)}', updated=f'2026-{r.randint(1, 12):02d}-{r.randint(1, 28):02d}') for _ in range(8)]
             return 200, json.dumps(rows), js, {}, notes
         if path == '/home':
-            return (200, s.page('Home', '<p>All jobs finished.</p><a href="/api/openapi.json">API description</a>'), page, {}, notes) if inside else (302, '', page, {'Location': '/login'}, notes)
-        return 404, s.page('Not found', '<p>This page does not exist.</p>'), page, {}, notes
+            return (200, s.page('Home', f'<p>{w["done"]}</p><a href="/api/openapi.json">{w["docs"]}</a>'), page, {}, notes) if inside else (302, '', page, {'Location': '/login'}, notes)
+        return 404, s.page('Not found', f'<p>{w["missing"]}</p>'), page, {}, notes
 
 
 def submitted(body):
