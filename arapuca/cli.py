@@ -76,7 +76,12 @@ def cmd_study(a):
     from .study import study
     if a.diary:
         Path(a.diary).stat()
-    text = study([lines_of([x]) for x in a.logs], a.who, a.lure or DEFAULT_LURES, a.proxy, a.header, list(Diary(a.diary).read()) if a.diary else [], a.language, a.full, a.publish)
+    decided = []
+    if a.folder:
+        from .quarantine import Quarantine
+        (Path(a.folder) / 'quarantine.db').stat()
+        decided = Quarantine(a.folder).decisions(a.who) if a.who else []
+    text = study([lines_of([x]) for x in a.logs], a.who, a.lure or DEFAULT_LURES, a.proxy, a.header, list(Diary(a.diary).read()) if a.diary else [], a.language, a.full, a.publish, decided)
     print(text)
     return 0
 
@@ -103,7 +108,15 @@ def cmd_hold(a):
     report = json.loads(Path(a.report).read_text(encoding='utf-8'))
     q = Quarantine(a.folder)
     allow = a.allow + listed(a.allow_file)
-    chosen, left = q.plan(report['findings'], allow, a.minutes, a.internal)
+    if (a.approve or a.leave) and not a.by:
+        raise ValueError('a decision of a person needs a name: add --by')
+    if set(a.approve) & set(a.leave):
+        raise ValueError('the same address cannot be approved and left alone')
+    findings, judged = report['findings'], report.get('rules')
+    for c in a.approve + a.leave:
+        if not any(f['client'] == c for f in findings):
+            raise ValueError(f'{c!a} is not in this report')
+    chosen, left = q.plan([f for f in findings if f['client'] not in a.leave], allow, a.minutes, a.internal, a.approve)
     for c, why in left.items():
         print(f'  {c}: not held, {why}')
     for c, h in chosen.items():
@@ -112,7 +125,16 @@ def cmd_hold(a):
         print(f'{len(chosen)} would be held. Nothing was changed: add --apply.')
         return 0
     q.release(allow=allow)
-    new = q.hold(chosen, a.at_once, a.at_most)
+    mine = {c: h for c, h in chosen.items() if c in a.approve}
+    new = q.hold({c: h for c, h in chosen.items() if c not in mine}, a.at_once, a.at_most, findings, judged)
+    if new is not None and mine:
+        more = q.hold(mine, a.at_once, a.at_most, findings, judged, a.by, a.note)
+        new = None if more is None else new + more
+    q.note('left alone', {c: 'decided by a person' for c in a.leave}, findings, judged, a.by, a.note)
+    q.note('not held', {c: why for c, why in left.items() if c in a.approve}, findings, judged, a.by, a.note)
+    q.note('not held', {c: why for c, why in left.items() if c not in a.approve}, findings, judged)
+    suspects = [f['client'] for f in findings if f['verdict'] == 'suspicious' and f['client'] not in a.approve + a.leave]
+    q.note('not held', dict.fromkeys(suspects[:1000], 'only suspicious'), findings, judged)
     q.export(a.snare)
     if new is None:
         print('Nobody was added: a limit was passed. A bad rule, the wrong address in the log, or one attacker on many addresses?', file=sys.stderr)
@@ -124,7 +146,7 @@ def cmd_hold(a):
 def cmd_release(a):
     from .quarantine import Quarantine
     q = Quarantine(a.folder)
-    for c, why in q.release(a.addresses, a.everyone, a.allow + listed(a.allow_file)).items():
+    for c, why in q.release(a.addresses, a.everyone, a.allow + listed(a.allow_file), a.by, a.note).items():
         print(f'- {c}: {why}')
     q.export(a.snare)
     return 0
@@ -134,6 +156,26 @@ def cmd_held(a):
     from .quarantine import Quarantine
     q = Quarantine(a.folder)
     print(json.dumps(q.journal() if a.journal else q.held(), indent=1))
+    return 0
+
+
+def cmd_decisions(a):
+    from .quarantine import Quarantine
+    if not (Path(a.folder) / 'quarantine.db').exists():
+        raise ValueError(f'nothing was decided in {a.folder}')
+    q = Quarantine(a.folder)
+    if a.check or a.expect:
+        count, mark, wrong = q.check(a.expect)
+        print(f'{count} decisions, last mark {mark}\n' + (f'BROKEN: {wrong}' if wrong else 'whole'))
+        return int(bool(wrong))
+    found = q.decisions(a.who)
+    if a.json:
+        print(json.dumps(found, indent=1))
+        return 0
+    for d in found:
+        r = d['rules']
+        print(f"#{d['n']} {d['at'][:19].replace('T', ' ')} UTC  {d['action'].upper()} {d['client']!a}" + (f"  {d['verdict']}" if d['verdict'] else '') + f"\n    why: {d['why']!a}\n    by: {d['by']!a}, account {d['account']!a}"
+              + (f"\n    note: {d['note']!a}" if d['note'] else '') + (f"\n    rules: {r['version']} {r['mark']}" if r else '') + ''.join(f"\n    {e['signal']}: {e['detail']!a}" for e in d['evidence']))
     return 0
 
 
@@ -218,6 +260,10 @@ def parser():
         c.add_argument('--folder', default='quarantine', help='where the state and the lists are kept')
         c.add_argument('--snare', default='127.0.0.1:8099', metavar='HOST:PORT', help='where Caddy and lighttpd send who is held')
 
+    def about_person(c):
+        c.add_argument('--by', default='', metavar='NAME', help='who decided')
+        c.add_argument('--note', default='', help='why, in the words of that person')
+
     def about_allowed(c):
         c.add_argument('--allow', action='append', default=[], metavar='CIDR', help='never held')
         c.add_argument('--allow-file', metavar='FILE', help='the same, one per line')
@@ -233,6 +279,7 @@ def parser():
     about_logs(c)
     c.add_argument('--who', metavar='ADDRESS', help='without it, lists who is worth studying')
     c.add_argument('--full', action='store_true', help='add every request')
+    c.add_argument('--folder', metavar='FOLDER', help='quarantine folder: adds what was decided about this address')
     c.add_argument('--publish', action='store_true', help='hide addresses and bait accounts; read it before you post it')
     c.add_argument('--language', choices=['en', 'pt'], default='en')
     c = add('score', cmd_score, 'Show which bait works: who was given it and whether its password came back.')
@@ -246,15 +293,25 @@ def parser():
     c.add_argument('--at-once', type=int, default=50, help='add nobody if there are more new ones than this')
     c.add_argument('--at-most', type=int, default=500, help='add nobody if the total would pass this')
     c.add_argument('--internal', action='store_true', help='accept internal addresses')
+    c.add_argument('--approve', action='append', default=[], metavar='ADDRESS', help='a person decided to hold this one; needs --by')
+    c.add_argument('--leave', action='append', default=[], metavar='ADDRESS', help='a person decided to leave this one alone; needs --by')
+    about_person(c)
     c.add_argument('--apply', action='store_true', help='do it; without this, only show')
     c = add('release', cmd_release, 'Let go of the expired and of the addresses you name. Run it every minute.')
     c.add_argument('addresses', nargs='*')
     c.add_argument('--everyone', action='store_true')
+    about_person(c)
     about_folder(c)
     about_allowed(c)
     c = add('held', cmd_held, 'Show who is held, or the journal.')
     about_folder(c)
     c.add_argument('--journal', action='store_true')
+    c = add('decisions', cmd_decisions, 'Show every decision: the rules in force, the evidence, the action, why, and who took it.')
+    c.add_argument('--folder', default='quarantine', help='where the state is kept')
+    c.add_argument('--who', metavar='ADDRESS')
+    c.add_argument('--json', action='store_true')
+    c.add_argument('--check', action='store_true', help='look for entries that were changed or removed')
+    c.add_argument('--expect', default='', metavar='MARK', help='a last mark that you kept somewhere else; it must still be here')
     c = add('snare', cmd_snare, 'Run the bait application.')
     c.add_argument('--host', default='127.0.0.1')
     c.add_argument('--port', type=int, default=8099)

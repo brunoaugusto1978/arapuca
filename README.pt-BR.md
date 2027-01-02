@@ -37,6 +37,7 @@ O raciocínio e os limites estão em [design](docs/design.md) (em inglês).
 | `measure` | Conta os falsos positivos no seu log e diz se você está pronto para isolar |
 | `hunt` | Julga cada visitante e junta os endereços que são um só atacante |
 | `study` | Escreve um relatório sobre um atacante: o que ele queria, em que ordem, com qual técnica e quem fez o mesmo |
+| `decisions` | Mostra cada decisão: as regras em vigor, as provas, a ação, o motivo e quem decidiu |
 | `score` | Mostra qual isca funciona: quem a recebeu e se a senha voltou |
 | `hold`, `release`, `held` | Quarentena com prazo, lista de permitidos, diário e listas para nginx, Apache, HAProxy, Caddy, lighttpd, Traefik, nftables, Cloudflare e AWS WAF |
 | `snare` | Um site de empresa falso, diferente em cada instalação, que registra quem leu os segredos e quem os usou |
@@ -58,7 +59,7 @@ O raciocínio e os limites estão em [design](docs/design.md) (em inglês).
 | Cada veredito | Em tráfego inventado, vinte dias diferentes |
 | A configuração gerada | Em nginx 1.31.9, Apache 2.4.72, HAProxy 3.5.0, Caddy 2.11.9, lighttpd 1.4.85 e Traefik 3.8.3 reais |
 | A lista do nftables | Carregada, substituída e liberada na versão 1.0.9 |
-| Os próprios testes | 195 defeitos foram plantados no código, um por vez: todos foram notados |
+| Os próprios testes | 232 defeitos foram plantados no código, um por vez: todos foram notados |
 | **Tráfego de uma invasão real** | **Não** |
 | **Os falsos positivos do seu site** | **Só você pode medir: `measure`** |
 | **As unidades systemd de `deploy/`** | **Só a sintaxe** |

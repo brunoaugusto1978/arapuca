@@ -156,6 +156,27 @@ O prazo conta do último pedido visto, então um log antigo não isola ninguém.
 | `held.nft` | Firewall, só se os visitantes conectam direto nele |
 | `held.cloudflare.json`, `held.aws-ipv4.json`, `held.aws-ipv6.json` | Cloudflare, AWS WAF |
 
+### Quem decidiu o quê, e por quê
+
+```bash
+python3 -m arapuca hold report.json --folder /etc/arapuca --apply --approve 203.0.113.7 --by "Ana" --note "confirmado com o cliente"
+python3 -m arapuca hold report.json --folder /etc/arapuca --apply --leave 203.0.113.9 --by "Ana" --note "teste nosso"
+python3 -m arapuca decisions --folder /etc/arapuca
+python3 -m arapuca decisions --folder /etc/arapuca --who 203.0.113.7 --json
+python3 -m arapuca decisions --folder /etc/arapuca --check
+```
+
+`hold --apply` e `release` anotam cada decisão: as regras em vigor, as provas, a ação, o motivo, quem decidiu e a conta da máquina. **Não isolar também é anotado.** A mesma decisão sobre as mesmas provas é escrita uma vez só.
+
+`--approve` isola alguém que a máquina não pode isolar sozinha. A sua lista `--allow`, os endereços internos e os limites continuam valendo. `--leave` vale só para aquela execução: para nunca isolar um endereço, coloque-o em `allow.txt`.
+
+As regras são identificadas pela versão e por uma marca dos arquivos que julgam. Se alguém editar uma regra, a marca muda e a versão não.
+
+O que o registro não prova:
+
+- `--by` é o que foi digitado. Por isso a conta da máquina fica ao lado.
+- `--check` nota uma anotação alterada ou removida no meio. Quem pode escrever na pasta pode cortar o final ou refazer tudo. Guarde a última marca em outro lugar, por exemplo no seu SIEM, e informe-a depois em `--expect`.
+
 ## inspect e gateway
 
 ```bash
@@ -171,6 +192,7 @@ python3 -m arapuca gateway requests.jsonl
 | `measure` | pronto | não pronto | | | erro |
 | `hunt` | ninguém hostil | visitante hostil ou campanha | maioria das linhas ilegível | | erro |
 | `hold` | feito | | | limite excedido, ninguém adicionado | erro, listas intactas |
+| `decisions --check` | íntegro | alterado ou removido | | | erro |
 | `inspect` | nada achado | algo grave | **não terminou** | | erro |
 | `rehearse`, `gateway` | como esperado, nada | veredito errado, algo achado | | | erro |
 

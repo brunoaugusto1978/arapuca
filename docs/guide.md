@@ -156,6 +156,27 @@ Time runs from the last request seen, so an old log holds nobody. **Lists do not
 | `held.nft` | Firewall, only if visitors connect to it directly |
 | `held.cloudflare.json`, `held.aws-ipv4.json`, `held.aws-ipv6.json` | Cloudflare, AWS WAF |
 
+### Who decided what, and why
+
+```bash
+python3 -m arapuca hold report.json --folder /etc/arapuca --apply --approve 203.0.113.7 --by "Ana" --note "confirmed with the customer"
+python3 -m arapuca hold report.json --folder /etc/arapuca --apply --leave 203.0.113.9 --by "Ana" --note "our own test"
+python3 -m arapuca decisions --folder /etc/arapuca
+python3 -m arapuca decisions --folder /etc/arapuca --who 203.0.113.7 --json
+python3 -m arapuca decisions --folder /etc/arapuca --check
+```
+
+`hold --apply` and `release` write down every decision: the rules in force, the evidence, the action, why, who took it and the account of the machine. **Not holding is written too.** The same decision about the same evidence is written once.
+
+`--approve` holds somebody that a machine may not hold alone. Your `--allow` list, the internal addresses and the limits still apply. `--leave` is for that run only: to leave an address alone always, put it in `allow.txt`.
+
+The rules are named by the version and by a mark of the files that judge. If somebody edits a rule, the mark changes and the version does not.
+
+What the record does not prove:
+
+- `--by` is what was typed. The account of the machine is beside it for that reason.
+- `--check` notices an entry changed or removed in the middle. Whoever can write to the folder can cut the end or rebuild everything. Keep the last mark somewhere else, for example in your SIEM, and pass it later in `--expect`.
+
 ## inspect and gateway
 
 ```bash
@@ -171,6 +192,7 @@ python3 -m arapuca gateway requests.jsonl
 | `measure` | ready | not ready | | | error |
 | `hunt` | nobody hostile | hostile visitor or campaign | most lines unreadable | | error |
 | `hold` | done | | | limit passed, nobody added | error, lists untouched |
+| `decisions --check` | whole | changed or removed | | | error |
 | `inspect` | nothing found | something serious | **did not finish** | | error |
 | `rehearse`, `gateway` | as expected, nothing | wrong verdict, something found | | | error |
 

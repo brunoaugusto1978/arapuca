@@ -6,6 +6,7 @@ from collections import defaultdict
 from datetime import datetime, timezone
 from urllib.parse import unquote_plus
 
+from . import __version__, rules
 from .events import LogReader, near, tidy
 from .signals import DEFAULT_LURES, DETECTORS, FETCHER, Visitor, callbacks, is_script, must_send_origin, product
 
@@ -251,7 +252,8 @@ def hunt(lines, lures=DEFAULT_LURES, proxies=(), header='x-forwarded-for', ignor
                                  first=iso(v.events[0].when), last=iso(v.events[-1].when), evidence=[vars(e) for e in evidence]))
     networks.sort(key=lambda n: (-ORDER.index(n['verdict']), -len(n['addresses'])))
     total = reader.lines - reader.unreadable
-    report = dict(schema=1, lines=reader.lines, unreadable=reader.unreadable, visitors=len(visitors),
+    judged = dict(version=__version__, mark=rules(), ignored=sorted(ignore), lures='built-in' if lures == {tidy(x) for x in DEFAULT_LURES} else sorted(lures))
+    report = dict(schema=1, rules=judged, lines=reader.lines, unreadable=reader.unreadable, visitors=len(visitors),
                   fields={k: round(fields[k] / max(1, total), 3) for k in ('status', 'tls', 'session', 'origin')},
                   warnings=[], findings=findings, networks=networks, campaigns=campaigns(visitors, diary, lures),
                   same_tool=same_tool(visitors, [f['client'] for f in findings if f['verdict'] in ('suspicious', 'hostile')], lures))

@@ -1,5 +1,14 @@
 # Changes
 
+## 1.3.0 (2027-01-02)
+
+A record of every decision, asked for by a reader.
+
+- New command `decisions`: the rules in force, the evidence, the action, why, and who took it. Leaving somebody alone is a decision too, and is written with its reason.
+- Each entry carries a mark made from the one before, so an entry that was changed or removed is noticed. `--check` looks for it.
+- A person can decide with `hold --approve` or `hold --leave`. Both need a name, in `--by`.
+- Every report says the version and a mark of the rules that judged. `study` shows them, and with `--folder` also what was decided.
+
 ## 1.2.0 (2027-01-01)
 
 - Every snare has its own words, settings names and API routes. Before, one sentence of the public source was enough to recognise them all.

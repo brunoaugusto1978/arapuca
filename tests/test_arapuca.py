@@ -7,6 +7,8 @@ import json
 import os
 import random
 import re
+import shutil
+import sqlite3
 import tempfile
 import time
 import unittest
@@ -15,7 +17,7 @@ from collections import defaultdict
 from pathlib import Path
 from urllib.parse import quote
 
-from arapuca import cli, edge, snare
+from arapuca import __version__, cli, edge, rules, snare
 from arapuca.events import LogReader, moment, split_target, tidy
 from arapuca.gateway import check
 from arapuca.hunt import hunt, measure
@@ -24,7 +26,7 @@ from arapuca.quarantine import Quarantine
 from arapuca.rehearse import rehearse
 from arapuca.score import score
 from arapuca.signals import DEFAULT_LURES, DETECTORS
-from arapuca.study import DETAILS, REASONS, WORDS, study, told
+from arapuca.study import DETAILS, REASONS, WHY, WORDS, study, told
 
 ROOT = Path(__file__).resolve().parent.parent
 CHROME = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36'
@@ -490,6 +492,181 @@ class Judging(unittest.TestCase):
         self.assertFalse(measure(hunt(people[:50]))['ready'])
         self.assertFalse(measure(hunt(people + [row(BOTH, agent='curl/8')]))['ready'])
         self.assertTrue(hunt([row(client='10.0.0.5', t=i) for i in range(9)])['warnings'])
+
+
+class Deciding(Folder):
+    """What was decided, by which rules, why, and by whom."""
+    def setUp(self):
+        super().setUp()
+        self.q, self.now = self.dir / 'q', time.time()
+        last = datetime.fromtimestamp(self.now, timezone.utc).isoformat()
+        def f(client, verdict='hostile', hold=True, why='', signal='lure_touched'):
+            return dict(client=client, verdict=verdict, hold=hold, needs_person=why, requests=1, first=last, last=last, evidence=[dict(signal=signal, detail='/.env')])
+        self.found = [f(A), f('1.1.1.1', hold=False, why='several people seem to share this address'), f('9.9.9.9', 'suspicious', False, 'not hostile'), f('8.8.4.4', 'watch', False, 'not hostile')]
+        self.rules = dict(version='1.3.0', mark='abc', ignored=[], lures='built-in')
+
+    def run_hold(self, *more, apply=True, rules=None):
+        (self.dir / 'r.json').write_text(json.dumps(dict(findings=self.found, rules=rules or self.rules)))
+        return command('hold', self.dir / 'r.json', '--folder', self.q, *more, *(['--apply'] if apply else []))
+
+    def all(self):
+        return Quarantine(self.q).decisions()
+
+    def short(self):
+        return [(d['client'], d['action'], d['why'], d['by']) for d in self.all()]
+
+    def test_every_decision_is_kept_with_its_reason(self):
+        self.assertEqual(self.run_hold()[0], 0)
+        self.assertEqual(self.short(), [(A, 'held', 'lure_touched', 'automatic'), ('1.1.1.1', 'not held', 'several people seem to share this address', 'automatic'), ('9.9.9.9', 'not held', 'only suspicious', 'automatic')])
+        first = self.all()[0]
+        self.assertEqual((first['rules'], first['evidence'], first['verdict'], first['n']), (self.rules, [dict(signal='lure_touched', detail='/.env')], 'hostile', 1))
+        self.assertTrue(first['account'])
+        self.assertLess(abs(datetime.fromisoformat(first['at']).timestamp() - self.now), 60)
+
+    def test_looking_writes_nothing(self):
+        self.run_hold(apply=False)
+        self.assertEqual(self.all(), [])
+
+    def test_the_same_decision_is_written_once_and_new_rules_again(self):
+        self.run_hold()
+        self.run_hold()
+        self.assertEqual(len(self.all()), 3)
+        self.found[2]['evidence'].append(dict(signal='toolbox', detail='x'))
+        self.run_hold()
+        self.assertEqual(len(self.all()), 4)
+        self.run_hold()
+        self.assertEqual(len(self.all()), 4)
+        self.run_hold(rules=dict(self.rules, mark='def'))
+        self.assertEqual([d['rules']['mark'] for d in self.all()], ['abc'] * 4 + ['def'] * 2)
+
+    def test_a_person_decides_with_a_name(self):
+        for option in ('--approve', '--leave'):
+            self.assertEqual(self.run_hold(option, '1.1.1.1')[0], 4)
+        self.assertEqual(self.run_hold('--approve', '1.1.1.1', '--leave', '1.1.1.1', '--by', 'Ana')[0], 4)
+        self.assertEqual(self.run_hold('--approve', '7.7.7.7', '--by', 'Ana')[0], 4)
+        self.assertEqual(self.all(), [])
+        self.assertEqual(self.run_hold('--approve', '1.1.1.1', '--approve', '9.9.9.9', '--leave', A, '--by', 'Ana', '--note', 'our own test')[0], 0)
+        self.assertEqual(sorted(Quarantine(self.q).held()), ['1.1.1.1', '9.9.9.9'])
+        self.assertEqual(self.short(), [('1.1.1.1', 'held', 'lure_touched', 'Ana'), ('9.9.9.9', 'held', 'lure_touched', 'Ana'), (A, 'left alone', 'decided by a person', 'Ana')])
+        self.assertEqual({d['note'] for d in self.all()}, {'our own test'})
+        command('release', '1.1.1.1', '--folder', self.q, '--by', 'Bia', '--note', 'customer')
+        self.assertEqual((self.short()[-1], self.all()[-1]['note']), (('1.1.1.1', 'released', 'released', 'Bia'), 'customer'))
+
+    def test_what_a_person_left_alone_is_not_contradicted_by_the_same_evidence(self):
+        self.run_hold('--leave', '9.9.9.9', '--by', 'Ana')
+        self.run_hold()
+        self.assertEqual([x[1] for x in self.short() if x[0] == '9.9.9.9'], ['left alone'])
+        self.found[2]['evidence'].append(dict(signal='toolbox', detail='x'))
+        self.run_hold()
+        self.assertEqual([x[1] for x in self.short() if x[0] == '9.9.9.9'], ['left alone', 'not held'])
+
+    def test_a_person_cannot_hold_who_is_protected(self):
+        self.found[1]['client'] = '10.0.0.1'
+        self.run_hold('--approve', '10.0.0.1', '--approve', '9.9.9.9', '--allow', '9.9.9.0/24', '--by', 'Ana')
+        self.assertEqual(list(Quarantine(self.q).held()), [A])
+        self.assertEqual({c: (why, by) for c, action, why, by in self.short() if action == 'not held'}, {'10.0.0.1': ('internal address', 'Ana'), '9.9.9.9': ('allowed', 'Ana')})
+
+    def test_approving_who_is_already_held_is_written(self):
+        self.run_hold()
+        self.run_hold('--approve', A, '--by', 'Ana')
+        self.assertEqual(self.short()[-1], (A, 'held', 'lure_touched', 'Ana'))
+        self.assertEqual(len(Quarantine(self.q).journal()), 1)
+
+    def test_a_limit_and_the_end_of_the_time_are_written(self):
+        self.assertEqual(self.run_hold('--at-once', '0')[0], 3)
+        self.assertEqual(self.short()[0][:3], ('*', 'not held', 'limit passed: 1 new, 0 already held'))
+        self.run_hold()
+        Quarantine(self.q, clock=lambda: self.now + 90000).release()
+        self.assertEqual(self.short()[-1], (A, 'released', 'expired', 'automatic'))
+
+    def test_a_change_is_noticed(self):
+        self.run_hold()
+        q = Quarantine(self.q)
+        whole = q.file.read_bytes()
+        count, mark, wrong = q.check()
+        self.assertEqual((count, mark, wrong), (3, self.all()[-1]['mark'], ''))
+        for change, says in (("UPDATE decisions SET entry = replace(entry, 'several', 'some') WHERE n = 2", 'entry 2 was changed'), ("UPDATE decisions SET client = '1.2.3.4' WHERE n = 1", 'entry 1 was changed'),
+                             ('DELETE FROM decisions WHERE n = 2', 'entry 2 is missing'), ('DELETE FROM decisions WHERE n = 1', 'entry 1 is missing'), ("UPDATE decisions SET mark = 'x' WHERE n = 3", 'entry 3 was changed'),
+                             ("UPDATE decisions SET entry = 'x' WHERE n = 3", 'entry 3 was changed')):
+            with contextlib.closing(sqlite3.connect(q.file)) as db:
+                db.execute(change)
+                db.commit()
+            self.assertEqual(q.check()[2], says, change)
+            self.assertEqual(command('decisions', '--check', '--folder', self.q)[0], 1)
+            q.file.write_bytes(whole)
+        with contextlib.closing(sqlite3.connect(q.file)) as db:
+            db.execute('DELETE FROM decisions WHERE n = 3')
+            db.commit()
+        self.assertEqual(q.check()[2], '')  # the end can be cut: only a mark kept elsewhere shows it
+        self.assertIn('not here', q.check(mark)[2])
+        self.assertEqual(command('decisions', '--expect', mark, '--folder', self.q)[0], 1)
+        q.file.write_bytes(whole)
+        self.run_hold('--approve', '9.9.9.9', '--by', 'Ana')
+        self.assertEqual((q.check(mark)[2], q.check(mark[:12])[2]), ('', ''))
+        self.assertIn('not here', q.check(mark[:5])[2])
+        self.assertEqual(command('decisions', '--expect', mark, '--folder', self.q)[0], 0)
+
+    def test_the_command(self):
+        self.assertEqual(command('decisions', '--folder', self.q)[0], 4)
+        self.assertFalse(self.q.exists())
+        self.found[0]['evidence'][0]['detail'] = '\x1b[2J'
+        self.run_hold()
+        code, out, _ = command('decisions', '--folder', self.q)
+        self.assertEqual(code, 0)
+        self.assertNotIn('\x1b', out)
+        for x in ("HELD '8.8.8.8'", "NOT HELD '1.1.1.1'", 'several people', 'rules: 1.3.0 abc', "by: 'automatic'"):
+            self.assertIn(x, out)
+        self.assertEqual([d['client'] for d in json.loads(command('decisions', '--folder', self.q, '--who', A, '--json')[1])], [A])
+
+    def test_a_database_of_an_older_version_still_works(self):
+        q = Quarantine(self.q)
+        with contextlib.closing(sqlite3.connect(q.file)) as db:
+            db.executescript('CREATE TABLE held (client TEXT PRIMARY KEY, until REAL NOT NULL, reason TEXT NOT NULL); CREATE TABLE journal (at REAL NOT NULL, action TEXT NOT NULL, client TEXT NOT NULL, detail TEXT NOT NULL);')
+            db.execute("INSERT INTO held VALUES ('1.1.1.1', ?, 'old')", (self.now + 600,))
+            db.commit()
+        self.assertEqual(self.run_hold(rules={})[0], 0)
+        self.assertEqual(sorted(Quarantine(self.q).held()), ['1.1.1.1', A])
+        self.assertIn('whole', command('decisions', '--check', '--folder', self.q)[1])
+
+    def test_the_rules_are_in_every_report(self):
+        r = hunt([row(BOTH)])['rules']
+        self.assertEqual((r['version'], r['mark'], r['lures'], r['ignored']), (__version__, rules(), 'built-in', []))
+        self.assertRegex(rules(), r'^[0-9a-f]{12}$')
+        other = hunt([row(BOTH)], lures=['/x'], ignore=['toolbox'])['rules']
+        self.assertEqual((other['lures'], other['ignored']), (['/x'], ['toolbox']))
+        copy = self.dir / 'copy'
+        shutil.copytree(ROOT / 'arapuca', copy)
+        self.assertEqual(rules(copy), rules())
+        for name in ('hunt.py', 'events.py', 'signals.py', 'signatures.json'):
+            text = (copy / name).read_bytes()
+            (copy / name).write_bytes(text.replace(b'\n', b'\r\n'))
+            self.assertEqual(rules(copy), rules(), name)
+            (copy / name).write_bytes(text + b'#')
+            self.assertNotEqual(rules(copy), rules(), name)
+            (copy / name).write_bytes(text)
+
+    def test_the_study_tells_what_was_decided(self):
+        log = self.dir / 'log'
+        log.write_text(row(BOTH) + '\n')
+        self.run_hold('--approve', A, '--by', 'Ana', '--note', 'seen by hand')
+        command('release', A, '--folder', self.q)
+        base = ['study', log, '--who', A]
+        self.assertIn(f'Arapuca {__version__}, `{rules()}`', command(*base)[1])
+        self.assertNotIn('What was decided', command(*base)[1])
+        out = command(*base, '--folder', self.q)[1]
+        for x in ('## What was decided', '**held**, by Ana. lure', 'seen by hand', '(rules 1.3.0, `abc`)', '**released**, by automatic'):
+            self.assertIn(x, out)
+        hidden = command(*base, '--folder', self.q, '--publish')[1]
+        self.assertIn('by a person', hidden)
+        self.assertNotRegex(hidden, 'Ana|seen by hand|8\\.8\\.8\\.8')
+        self.assertIn('**isolado**, por Ana', command(*base, '--folder', self.q, '--language', 'pt')[1])
+        self.assertEqual(command(*base, '--folder', self.dir / 'none')[0], 4)
+        self.assertFalse((self.dir / 'none').exists())
+
+    def test_every_reason_has_portuguese(self):
+        source = (ROOT / 'arapuca/quarantine.py').read_text()
+        for why in re.findall(r"left\[client\] = '([^']+)'", source) + ['expired', 'released', 'allowed', 'only suspicious', 'decided by a person']:
+            self.assertIn(why, WHY)
 
 
 class Holding(Folder):

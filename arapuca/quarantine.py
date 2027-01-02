@@ -1,18 +1,35 @@
-"""Who is held, until when, and why. SQLite gives atomic changes, locking and a journal for free."""
+"""Who is held, until when, and why. SQLite gives atomic changes, locking and a journal for free.
+
+Every decision is kept too, also the decision not to hold: the rules in force, the evidence, the action, why, and who took it. Each entry
+carries a mark made from itself and from the one before, so an entry that was changed or removed in the middle is noticed.
+"""
+import getpass
+import hashlib
 import ipaddress
 import json
 import os
 import sqlite3
 import time
 from contextlib import closing
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 from .hunt import is_public
 
 DAY = 86400
 TABLES = '''CREATE TABLE IF NOT EXISTS held (client TEXT PRIMARY KEY, until REAL NOT NULL, reason TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS journal (at REAL NOT NULL, action TEXT NOT NULL, client TEXT NOT NULL, detail TEXT NOT NULL);'''
+CREATE TABLE IF NOT EXISTS journal (at REAL NOT NULL, action TEXT NOT NULL, client TEXT NOT NULL, detail TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS decisions (n INTEGER PRIMARY KEY, client TEXT NOT NULL, entry TEXT NOT NULL, mark TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS of_client ON decisions (client, n);'''
+START = '0' * 64
+
+
+def account():
+    """The account of the machine, because a name in an option can be anybody's."""
+    try:
+        return getpass.getuser()
+    except (KeyError, OSError, ImportError):
+        return ''
 
 
 class Quarantine:
@@ -39,13 +56,63 @@ class Quarantine:
         with closing(self._open()) as db:
             return [dict(at=a, action=b, client=c, detail=d) for a, b, c, d in db.execute('SELECT * FROM journal ORDER BY rowid')]
 
-    def plan(self, findings, allow=(), minutes=60, internal=False):
-        """(to hold, left alone with the reason). Anything unclear is left alone."""
+    # decisions
+
+    def _decide(self, db, action, client, why, finding=None, judged=None, by='', note=''):
+        """Inside the transaction of the action itself, so neither exists without the other. The same decision is not written twice in a row."""
+        finding, judged = finding or {}, judged or {}
+        entry = dict(action=action, client=client, why=why, verdict=finding.get('verdict', ''), evidence=[dict(signal=e['signal'], detail=str(e.get('detail', ''))[:200]) for e in finding.get('evidence', [])],
+                     last=finding.get('last', ''), rules=judged, by=by or 'automatic', account=account(), note=note)
+        last = db.execute('SELECT entry FROM decisions WHERE client = ? ORDER BY n DESC LIMIT 1', (client,)).fetchone()
+        if last and not by:
+            last = json.loads(last[0])
+            same = all(last[k] == entry[k] for k in ('why', 'rules')) and [e['signal'] for e in last['evidence']] == [e['signal'] for e in entry['evidence']]
+            if (last['action'] == action and same) or (action == 'not held' and last['action'] == 'left alone' and last['rules'] == judged and [e['signal'] for e in last['evidence']] == [e['signal'] for e in entry['evidence']]):
+                return
+        n, before = db.execute('SELECT n, mark FROM decisions ORDER BY n DESC LIMIT 1').fetchone() or (0, START)
+        text = json.dumps(dict(n=n + 1, at=datetime.fromtimestamp(self.clock(), timezone.utc).isoformat(timespec='seconds'), **entry), sort_keys=True)
+        db.execute('INSERT INTO decisions VALUES (?, ?, ?, ?)', (n + 1, client, text, seal(before, text)))
+
+    def note(self, action, reasons, findings=(), judged=None, by='', note=''):
+        """Writes down what was decided without changing who is held. reasons: {address: why}"""
+        about = {str(f.get('client')): f for f in findings}
+        with closing(self._open()) as db:
+            db.execute('BEGIN IMMEDIATE')
+            for client, why in reasons.items():
+                self._decide(db, action, client, why, about.get(client), judged, by, note)
+            db.execute('COMMIT')
+
+    def decisions(self, client=None):
+        with closing(self._open()) as db:
+            return [dict(json.loads(e), mark=m) for e, m in db.execute('SELECT entry, mark FROM decisions WHERE ? IS NULL OR client = ? ORDER BY n', (client, client))]
+
+    def check(self, expect=''):
+        """(how many, last mark, what is wrong). Whoever can write here can also rebuild the chain: keep the last mark somewhere else and pass it as expect."""
+        before, count, found = START, 0, not expect
+        with closing(self._open()) as db:
+            for n, client, text, mark in db.execute('SELECT n, client, entry, mark FROM decisions ORDER BY n'):
+                count += 1
+                if n != count:
+                    return count, before, f'entry {count} is missing'
+                try:
+                    entry = json.loads(text)
+                    whole = mark == seal(before, text) and entry['n'] == n and entry['client'] == client
+                except (ValueError, KeyError, TypeError):
+                    whole = False
+                if not whole:
+                    return count, before, f'entry {n} was changed'
+                before = mark
+                found = found or mark == expect or (len(expect) >= 12 and mark.startswith(expect))
+        return count, before, '' if found else 'the mark you kept is not here: entries were removed or rebuilt'
+
+    def plan(self, findings, allow=(), minutes=60, internal=False, approved=()):
+        """(to hold, left alone with the reason). Anything unclear is left alone. A person may approve what a machine may not decide."""
         nets, now = [ipaddress.ip_network(a, strict=False) for a in allow], self.clock()
         chosen, left = {}, {}
         for f in findings:
             client = str(f.get('client'))[:60]
-            if f.get('verdict') != 'hostile':
+            yes = client in approved
+            if f.get('verdict') != 'hostile' and not yes:
                 continue
             try:
                 address = ipaddress.ip_address(client)
@@ -54,7 +121,7 @@ class Quarantine:
                 left[client] = 'no valid address or time'
                 continue
             until = seen + min(minutes * 60, DAY)  # from the last request, so old logs hold nobody
-            if f.get('hold') is not True:
+            if f.get('hold') is not True and not yes:
                 left[client] = str(f.get('needs_person') or 'needs a person')
             elif any(address in n for n in nets):
                 left[client] = 'allowed'
@@ -66,7 +133,7 @@ class Quarantine:
                 chosen[str(address)] = dict(until=until, reason=', '.join(e['signal'] for e in f.get('evidence', [])))
         return chosen, left
 
-    def hold(self, chosen, at_once=50, at_most=500):
+    def hold(self, chosen, at_once=50, at_most=500, findings=(), judged=None, by='', note=''):
         """Adds everybody or nobody. Returns the new addresses, or None when a limit was passed."""
         with closing(self._open()) as db:
             db.execute('BEGIN IMMEDIATE')
@@ -74,15 +141,19 @@ class Quarantine:
             known = {c for c, in db.execute('SELECT client FROM held WHERE until > ?', (now,))}
             new = [c for c in chosen if c not in known]
             if len(new) > at_once or len(known) + len(new) > at_most:
-                db.execute('ROLLBACK')
+                self._decide(db, 'not held', '*', f'limit passed: {len(new)} new, {len(known)} already held', judged=judged)
+                db.execute('COMMIT')
                 return None
+            about = {str(f.get('client')): f for f in findings}
             for c, h in chosen.items():
                 db.execute('INSERT INTO held VALUES (?, ?, ?) ON CONFLICT(client) DO UPDATE SET until = max(until, excluded.until), reason = excluded.reason', (c, h['until'], h['reason']))
             db.executemany("INSERT INTO journal VALUES (?, 'hold', ?, ?)", [(now, c, chosen[c]['reason']) for c in new])
+            for c in chosen if by else new:  # what a person approves is written even if the address was already held
+                self._decide(db, 'held', c, chosen[c]['reason'], about.get(c), judged, by, note)
             db.execute('COMMIT')
             return new
 
-    def release(self, clients=(), everyone=False, allow=()):
+    def release(self, clients=(), everyone=False, allow=(), by='', note=''):
         """Lets go of the expired, the allowed and the named."""
         nets = [ipaddress.ip_network(a, strict=False) for a in allow]
         names = {str(ipaddress.ip_address(c)) for c in clients}
@@ -95,6 +166,7 @@ class Quarantine:
                     gone[c] = why
                     db.execute('DELETE FROM held WHERE client = ?', (c,))
                     db.execute("INSERT INTO journal VALUES (?, 'release', ?, ?)", (now, c, why))
+                    self._decide(db, 'released', c, why, by=by if why == 'released' else '', note=note if why == 'released' else '')
             db.execute('COMMIT')
             return gone
 
@@ -109,6 +181,10 @@ class Quarantine:
                 os.replace(draft, file)
                 written.append(name)
         return written
+
+
+def seal(before, text):
+    return hashlib.sha256(f'{before}\n{text}'.encode()).hexdigest()
 
 
 def nftables(held, _, now):

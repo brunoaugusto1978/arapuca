@@ -22,7 +22,7 @@ PHASES = {'bait': 'T1078 Valid Accounts', 'attack': 'T1190 Exploit Public-Facing
           'wordpress': 'T1595.002 Vulnerability Scanning', 'programs': 'T1595.003 Wordlist Scanning', 'api': 'T1595.003 Wordlist Scanning', 'names': 'T1595.003 Wordlist Scanning',
           'reading': 'T1594 Search Victim-Owned Websites'}
 WORDS = dict(
-    en=dict(point='.', defence='What the defence did (MITRE Engage)', activity_='Activity', result='Result', goal='Goal', expose='Expose', affect='Affect', watched='requests read: {}', lured='answers from the bait: {}',
+    en=dict(point='.', rules='Rules in force', decided='What was decided', held_='held', not_held='not held', left_alone='left alone', released_='released', by='by', machine='automatic', somebody='a person', under='rules', defence='What the defence did (MITRE Engage)', activity_='Activity', result='Result', goal='Goal', expose='Expose', affect='Affect', watched='requests read: {}', lured='answers from the bait: {}',
             caught='a false password came back: nobody else has it', bait='used a bait password', attack='sent attack text in the address', login='tried to log in', secrets='looked for files with secrets', wordpress='tried parts of WordPress',
             programs='looked for programs that may have been left behind', api='explored the API', names='asked for names that do not exist', reading='read what the site publishes',
             title='Study of', attacker='an attacker', summary='Summary', verdict='Verdict', clear='nothing suspicious', watch='worth watching', suspicious='suspicious', hostile='hostile',
@@ -35,7 +35,7 @@ WORDS = dict(
             found='Took a password out of a file (a false one)', alone='Is it alone?', same='Same attack', tool='Same tool, perhaps another person', nobody='No link to another address in these logs.', names_='How it introduced itself', empty='(empty)',
             all='Every request', limits='Limits', limit=('The log has no form bodies.', 'An address shows where the connection came from, not who the person is.', 'Techniques are the closest reading of the requests. None proves an intrusion.'),
             hidden='hidden address', account='bait account', worth='{} addresses in the logs, {} worth studying:', how='To study one: add --who ADDRESS', absent='That address is not in the logs', times='all times in UTC'),
-    pt=dict(point=',', defence='O que a defesa fez (MITRE Engage)', activity_='Atividade', result='Resultado', goal='Objetivo', expose='Expor', affect='Afetar', watched='pedidos lidos: {}', lured='respostas da isca: {}',
+    pt=dict(point=',', rules='Regras em vigor', decided='O que foi decidido', held_='isolado', not_held='não isolado', left_alone='deixado em paz', released_='solto', by='por', machine='automático', somebody='uma pessoa', under='regras', defence='O que a defesa fez (MITRE Engage)', activity_='Atividade', result='Resultado', goal='Objetivo', expose='Expor', affect='Afetar', watched='pedidos lidos: {}', lured='respostas da isca: {}',
             caught='uma senha falsa voltou: ninguém mais a tem', bait='usou uma senha da isca', attack='enviou texto de ataque no endereço', login='tentou entrar', secrets='procurou arquivos com segredos', wordpress='testou partes do WordPress',
             programs='procurou programas que alguém pode ter deixado', api='explorou a API', names='pediu nomes que não existem', reading='leu o que a aplicação publica',
             title='Estudo de', attacker='um atacante', summary='Resumo', verdict='Veredito', clear='nada suspeito', watch='em observação', suspicious='suspeito', hostile='hostil',
@@ -78,6 +78,10 @@ REASONS = {
     'a web page could have made an innocent browser do all of this': 'uma página poderia ter feito um navegador inocente fazer tudo isto',
     'a web page could have made an innocent browser do part of this': 'uma página poderia ter feito um navegador inocente fazer parte disto',
 }
+
+ACTIONS = {'held': 'held_', 'not held': 'not_held', 'left alone': 'left_alone', 'released': 'released_'}
+WHY = {'only suspicious': 'apenas suspeito', 'decided by a person': 'decisão de uma pessoa', 'expired': 'o tempo acabou', 'released': 'solto por ordem', 'allowed': 'está na lista de permitidos', 'seen too long ago': 'visto há tempo demais',
+       'internal address': 'endereço interno', 'no valid address or time': 'sem endereço ou hora válidos'}
 
 
 def told(evidence, language):
@@ -193,7 +197,7 @@ def with_bait(given, used, diary, w, name):
     return out if used else out + [w['unused']]
 
 
-def study(logs, who=None, lures=(), proxies=(), header='x-forwarded-for', diary=(), language='en', full=False, publish=False):
+def study(logs, who=None, lures=(), proxies=(), header='x-forwarded-for', diary=(), language='en', full=False, publish=False, decided=()):
     """Markdown text. Without an address, a list of those worth studying."""
     w = WORDS[language]
     visitors = gather(logs, proxies, header)
@@ -228,7 +232,7 @@ def study(logs, who=None, lures=(), proxies=(), header='x-forwarded-for', diary=
     refused = sum(e.status >= 400 for e in events)
     out = [f'# {w["title"]} {w["attacker"] if publish else name(who)}', '', f'({w["times"]})', '', f'## {w["summary"]}', '', f'- {w["verdict"]}: **{w[mine["verdict"]] if mine else w["clear"]}**',
            f'- {w["activity"]}: {many(len(events), w)} {w["span"]} {lasting(events[-1].when - events[0].when, w)}, {w["frm"]} {at(events[0].when)} {w["to"]} {at(events[-1].when)}',
-           f'- {w["answers"]}: {many(len(events) - refused, w, "served1", "served")}, {many(refused, w, "refused1", "refused")}', f'- {w["aim"]}: ' + (f'[{w["likely"]}] {w[aim]}' if aim else f'[{w["unconfirmed"]}] {w["unclear"]}'), '']
+           f'- {w["answers"]}: {many(len(events) - refused, w, "served1", "served")}, {many(refused, w, "refused1", "refused")}', f'- {w["aim"]}: ' + (f'[{w["likely"]}] {w[aim]}' if aim else f'[{w["unconfirmed"]}] {w["unclear"]}'), f'- {w["rules"]}: Arapuca {report["rules"]["version"]}, `{report["rules"]["mark"]}`', '']
     if mine:
         out += [f'## {w["why"]}', ''] + [f'- `{e["signal"]}`: {clean(told(e, language), 160)}' for e in mine['evidence']]
         if mine['verdict'] == 'hostile':
@@ -254,6 +258,13 @@ def study(logs, who=None, lures=(), proxies=(), header='x-forwarded-for', diary=
     held = (w['allowed'] if mine['hold'] else w['person']) if mine and mine['verdict'] == 'hostile' else ''
     told_ = dict(watched=w['watched'].format(len(events)), lured=w['lured'].format(answers) if answers else '', caught=w['caught'] if used else '', isolation=held)
     out += ['', f'## {w["defence"]}', '', f'| {w["activity_"]} | {w["result"]} | {w["goal"]} |', '|---|---|---|'] + [f'| {name_} | {told_[key]} | {w[goal]} |' for name_, goal, key in ENGAGE if told_[key]]
+    if decided:
+        out += ['', f'## {w["decided"]}', '']
+        for d in list(decided)[-20:]:
+            person = w['machine'] if d['by'] == 'automatic' else w['somebody'] if publish else clean(d['by'], 60)
+            why = WHY.get(d['why'], REASONS.get(d['why'], d['why'])) if language == 'pt' else d['why']
+            out.append(f"- {clean(d['at'][:19].replace('T', ' '), 19)}: **{w[ACTIONS.get(d['action'], 'not_held')]}**, {w['by']} {person}. {clean(why, 160)}" + (f" ({w['under']} {clean(d['rules']['version'], 12)}, `{clean(d['rules']['mark'], 12)}`)" if d['rules'] else '')
+                       + (f" {clean(d['note'], 200)}" if d['note'] and not publish else ''))
     linked = [sorted(set(g['addresses']) - {who}) for g in report['campaigns'] if who in g['addresses']]
     tools = [sorted(set(g['addresses']) - {who}) for g in report['same_tool'] if who in g['addresses']]
     lines = [f'- [{w["likely"]}] {w[k]}: {len(c) if publish else ", ".join(name(x) for x in c[:20])}' for k, groups_ in (('same', linked), ('tool', tools)) for c in groups_ if c]
