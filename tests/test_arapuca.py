@@ -663,6 +663,22 @@ class Deciding(Folder):
         self.assertEqual(command(*base, '--folder', self.dir / 'none')[0], 4)
         self.assertFalse((self.dir / 'none').exists())
 
+    def test_a_single_request_reads_well(self):
+        log, diary = self.dir / 'log', self.dir / 'diary'
+        log.write_text(row('/.env') + '\n')
+        given = json.dumps(dict(when=NOON, client=A, target='/.env', given='x-sync-12345678')) + '\n'
+        diary.write_text(given)
+        run = lambda *more: command('study', log, '--diary', diary, '--who', A, *more)[1]
+        pt = run('--language', 'pt')
+        for x in ('- Atividade: 1 pedido, 2026-01-01 12:00:00\n', 'Recebeu uma senha da isca em 2026-01-01 12:00:00, no caminho /.env.', 'Pegou uma senha falsa', 'não diz se algo deu certo'):
+            self.assertIn(x, pt)
+        self.assertIn('Was given a bait password at 2026-01-01 12:00:00, in /.env.', run())
+        log.write_text(row('/.env') + '\n' + row('/', t=5) + '\n')
+        diary.write_text(given * 2)
+        pt = run('--language', 'pt')
+        self.assertIn('2 pedidos em 5 s, de 2026-01-01 12:00:00 a 2026-01-01 12:00:05', pt)
+        self.assertIn('2x, a primeira em', pt)
+
     def test_every_reason_has_portuguese(self):
         source = (ROOT / 'arapuca/quarantine.py').read_text()
         for why in re.findall(r"left\[client\] = '([^']+)'", source) + ['expired', 'released', 'allowed', 'only suspicious', 'decided by a person']:
@@ -1015,7 +1031,7 @@ class Studying(Folder):
             self.assertIn(pt, self.study(rows, language='pt'))
             self.assertIn(en, self.study(rows))
         text = self.study([row('/.env', status=404)], language='pt')
-        self.assertIn(': 1 pedido em', text)
+        self.assertIn(': 1 pedido, 2026', text)
         self.assertIn('0 atendidos, 1 recusado\n', text)
         self.assertNotIn('Isolamento', text)
         rows = [row(f'/{i}', t=i * .3) for i in range(30)] + [row('/z', t=9009)]

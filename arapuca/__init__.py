@@ -1,5 +1,5 @@
 """Arapuca: traps, hunting and quarantine for AI attack agents."""
-__version__ = "1.3.0"
+__version__ = "1.3.1"
 
 
 def rules(folder=None):

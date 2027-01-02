@@ -28,12 +28,12 @@ WORDS = dict(
             title='Study of', attacker='an attacker', summary='Summary', verdict='Verdict', clear='nothing suspicious', watch='worth watching', suspicious='suspicious', hostile='hostile',
             activity='Activity', requests='requests', request='request', hold='Quarantine', allowed='allowed', person='needs a person', span='in', frm='from', to='to', answers='Answers', served='served', refused='refused', served1='served', refused1='refused', aim='Aim', likely='LIKELY', unconfirmed='NOT CONFIRMED',
             unclear='not clear', why='Why Arapuca noticed', line='Timeline', pause='Pause of', more='and {} more', parts='And {} more moments. Use --full.', baited='What it did with the bait',
-            none='Was given no bait password.', given='Was given a bait password {}x, first at {}, in {}.', used='USED a bait password at {}', later=', {} later', elsewhere=', which this address had not been given before', owners='Given before to: {}.',
+            none='Was given no bait password.', given1='Was given a bait password at {}, in {}.', given='Was given a bait password {}x, first at {}, in {}.', used='USED a bait password at {}', later=', {} later', elsewhere=', which this address had not been given before', owners='Given before to: {}.',
             shared='Everybody was given this old password, so it does not tell who passed it on.', unused='Did not use it from this address.', nature='Robot, AI or person?',
             few='Too few requests to tell.', robot='Automatic program: half of the requests came within {} s of the one before.', slow='One request at a time, typically every {} s. A slow robot, a person or an AI can look like this.',
             repeat='Repeated {} of {} requests: it seems to follow a list without learning from refusals.', tempo='The rhythm does not tell.', techniques='Techniques (MITRE ATT&CK)', technique='Technique', did='What it did',
-            found='Took a password out of a file (a false one)', alone='Is it alone?', same='Same attack', tool='Same tool, perhaps another person', nobody='No link to another address in these logs.', names_='How it introduced itself', empty='(empty)',
-            all='Every request', limits='Limits', limit=('The log has no form bodies.', 'An address shows where the connection came from, not who the person is.', 'Techniques are the closest reading of the requests. None proves an intrusion.'),
+            found='Took a false password out of a file', alone='Is it alone?', same='Same attack', tool='Same tool, perhaps another person', nobody='No link to another address in these logs.', names_='How it introduced itself', empty='(empty)',
+            all='Every request', limits='Limits', limit=('The log has no form bodies.', 'An address shows where the connection came from, not who the person is.', 'The techniques show what was tried. This report does not say whether any of it worked on your real application.'),
             hidden='hidden address', account='bait account', worth='{} addresses in the logs, {} worth studying:', how='To study one: add --who ADDRESS', absent='That address is not in the logs', times='all times in UTC'),
     pt=dict(point=',', rules='Regras em vigor', decided='O que foi decidido', held_='isolado', not_held='não isolado', left_alone='deixado em paz', released_='solto', by='por', machine='automático', somebody='uma pessoa', under='regras', defence='O que a defesa fez (MITRE Engage)', activity_='Atividade', result='Resultado', goal='Objetivo', expose='Expor', affect='Afetar', watched='pedidos lidos: {}', lured='respostas da isca: {}',
             caught='uma senha falsa voltou: ninguém mais a tem', bait='usou uma senha da isca', attack='enviou texto de ataque no endereço', login='tentou entrar', secrets='procurou arquivos com segredos', wordpress='testou partes do WordPress',
@@ -41,12 +41,12 @@ WORDS = dict(
             title='Estudo de', attacker='um atacante', summary='Resumo', verdict='Veredito', clear='nada suspeito', watch='em observação', suspicious='suspeito', hostile='hostil',
             activity='Atividade', requests='pedidos', request='pedido', hold='Isolamento', allowed='permitido', person='precisa de uma pessoa', span='em', frm='de', to='a', answers='Respostas', served='atendidos', refused='recusados', served1='atendido', refused1='recusado', aim='Objetivo', likely='PROVÁVEL', unconfirmed='NÃO CONFIRMADO',
             unclear='não ficou claro', why='Por que a Arapuca percebeu', line='Linha do tempo', pause='Pausa de', more='e mais {}', parts='E mais {} momentos. Use --full.', baited='O que fez com a isca',
-            none='Não recebeu senha da isca.', given='Recebeu uma senha da isca {}x, a primeira em {}, em {}.', used='USOU uma senha da isca em {}', later=', {} depois', elsewhere=', sem tê-la recebido antes neste endereço', owners='Receberam antes: {}.',
+            none='Não recebeu senha da isca.', given1='Recebeu uma senha da isca em {}, no caminho {}.', given='Recebeu uma senha da isca {}x, a primeira em {}, no caminho {}.', used='USOU uma senha da isca em {}', later=', {} depois', elsewhere=', sem tê-la recebido antes neste endereço', owners='Receberam antes: {}.',
             shared='Todos receberam essa senha antiga, então ela não diz quem a passou.', unused='Não a usou a partir deste endereço.', nature='Robô, IA ou pessoa?',
             few='São poucos pedidos para dizer.', robot='Programa automático: metade dos pedidos veio até {} s depois do anterior.', slow='Um pedido por vez, em geral a cada {} s. Pode ser robô lento, pessoa ou IA.',
             repeat='Repetiu {} de {} pedidos: parece seguir uma lista, sem aprender com as recusas.', tempo='O ritmo não permite dizer.', techniques='Técnicas (MITRE ATT&CK)', technique='Técnica', did='O que fez',
-            found='Tirou uma senha de um arquivo (falsa)', alone='Está sozinho?', same='Mesmo ataque', tool='Mesma ferramenta, talvez outra pessoa', nobody='Nenhuma ligação com outro endereço destes registros.', names_='Como se apresentou', empty='(vazio)',
-            all='Todos os pedidos', limits='Limites', limit=('O registro não guarda o conteúdo dos formulários.', 'O endereço mostra de onde veio a conexão, não quem é a pessoa.', 'As técnicas são a leitura mais próxima dos pedidos. Nenhuma prova uma invasão.'),
+            found='Pegou uma senha falsa em um arquivo', alone='Está sozinho?', same='Mesmo ataque', tool='Mesma ferramenta, talvez outra pessoa', nobody='Nenhuma ligação com outro endereço destes registros.', names_='Como se apresentou', empty='(vazio)',
+            all='Todos os pedidos', limits='Limites', limit=('O registro não guarda o conteúdo dos formulários.', 'O endereço mostra de onde veio a conexão, não quem é a pessoa.', 'As técnicas mostram o que foi tentado. Este relatório não diz se algo deu certo na sua aplicação de verdade.'),
             hidden='endereço oculto', account='conta da isca', worth='{} endereços nos registros, {} para estudar:', how='Para estudar um: acrescente --who ENDEREÇO', absent='Esse endereço não está nos registros', times='horários em UTC'))
 
 
@@ -186,7 +186,8 @@ def nature(events, w):
 def with_bait(given, used, diary, w, name):
     if not given and not used:
         return [w['none']]
-    out = [w['given'].format(len(given), at(given[0]['when']), clean(given[0]['target']))] if given else []
+    where = (at(given[0]['when']), clean(given[0]['target'])) if given else ()
+    out = [w['given1'].format(*where) if len(given) == 1 else w['given'].format(len(given), *where)] if given else []
     for account, first in {u['used']: u for u in reversed(used)}.items():
         mine = [g for g in given if g['given'] == account and g['when'] <= first['when']]
         out.append('**' + w['used'].format(at(first['when'])) + '**' + (w['later'].format(lasting(first['when'] - mine[0]['when'], w)) if mine else w['elsewhere']) + '.')
@@ -231,7 +232,7 @@ def study(logs, who=None, lures=(), proxies=(), header='x-forwarded-for', diary=
     aim = 'bait' if 'bait' in count else next((p for p, _ in count.most_common() if p not in ('reading', 'names')), None)
     refused = sum(e.status >= 400 for e in events)
     out = [f'# {w["title"]} {w["attacker"] if publish else name(who)}', '', f'({w["times"]})', '', f'## {w["summary"]}', '', f'- {w["verdict"]}: **{w[mine["verdict"]] if mine else w["clear"]}**',
-           f'- {w["activity"]}: {many(len(events), w)} {w["span"]} {lasting(events[-1].when - events[0].when, w)}, {w["frm"]} {at(events[0].when)} {w["to"]} {at(events[-1].when)}',
+           f'- {w["activity"]}: {many(len(events), w)}' + (f' {w["span"]} {lasting(events[-1].when - events[0].when, w)}, {w["frm"]} {at(events[0].when)} {w["to"]} {at(events[-1].when)}' if len(events) > 1 else f', {at(events[0].when)}'),
            f'- {w["answers"]}: {many(len(events) - refused, w, "served1", "served")}, {many(refused, w, "refused1", "refused")}', f'- {w["aim"]}: ' + (f'[{w["likely"]}] {w[aim]}' if aim else f'[{w["unconfirmed"]}] {w["unclear"]}'), f'- {w["rules"]}: Arapuca {report["rules"]["version"]}, `{report["rules"]["mark"]}`', '']
     if mine:
         out += [f'## {w["why"]}', ''] + [f'- `{e["signal"]}`: {clean(told(e, language), 160)}' for e in mine['evidence']]

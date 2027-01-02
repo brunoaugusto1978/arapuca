@@ -1,5 +1,9 @@
 # Changes
 
+## 1.3.1 (2027-01-02)
+
+- `study` says more clearly what it does not prove, and reads better when there was a single request.
+
 ## 1.3.0 (2027-01-02)
 
 A record of every decision, asked for by a reader.
